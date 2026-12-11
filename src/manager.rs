@@ -10,8 +10,8 @@ use crate::recommend::{
 use crate::settings::{AppSettings, load_settings, save_settings};
 use crate::telemetry::{
     CREATE_NO_WINDOW, GpuInfo, LiveMetrics, MemoryInfo, PingResult, RunningServer,
-    any_server_process_alive, detect_lan_ip, detect_running_server, ping_inference, query_gpu,
-    query_live_metrics, query_memory, read_api_key,
+    any_server_process_alive, detect_lan_ip, detect_running_server, ping_inference,
+    query_disk_free_gb, query_gpu, query_live_metrics, query_memory, read_api_key,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -93,6 +93,8 @@ pub struct PresetStatus {
 #[derive(Debug, Clone, Serialize)]
 pub struct WizardSnapshot {
     pub root: String,
+    pub root_free_gb: Option<f64>,
+    pub root_needs_choice: bool,
     pub needs_setup: bool,
     pub hardware: HardwareProfile,
     pub advice: HardwareAdvice,
@@ -245,8 +247,13 @@ impl AppState {
     pub fn wizard_snapshot(&self) -> WizardSnapshot {
         let advice = build_advice(&self.hardware, &self.root);
         let harness_prompt = build_harness_prompt(&self.root, self.lan_ip.as_deref(), &advice);
+        let b = &self.hardware.backends;
+        let has_existing_runtime =
+            b.basalt_installed || b.llama_installed || self.root.join("models").exists();
         WizardSnapshot {
             root: self.root.display().to_string(),
+            root_free_gb: query_disk_free_gb(&self.root),
+            root_needs_choice: !self.settings.root_configured && !has_existing_runtime,
             needs_setup: self.needs_setup(),
             hardware: self.hardware.clone(),
             advice,

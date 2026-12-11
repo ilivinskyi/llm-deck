@@ -46,9 +46,9 @@ LLM Deck scans your hardware, installs the best local inference engine for your 
 
 Grab the latest build from [GitHub Releases](https://github.com/ilivinskyi/llm-deck/releases):
 
-- **`LLM-Deck-Setup-0.5.0.exe`** - standard per-user Windows installer (no admin required, adds Start Menu / Desktop shortcuts and optional autostart).
-- **`LLM-Deck-v0.5.0-portable.exe`** - standalone single-file portable executable (no external DLLs needed; copy anywhere and run).
-- **`LLM-Deck-v0.5.0-win64.zip`** - portable zip bundle with `install.ps1` / `uninstall.ps1`.
+- **`LLM-Deck-Setup-0.5.1.exe`** - standard per-user Windows installer (no admin required, adds Start Menu / Desktop shortcuts and optional autostart).
+- **`LLM-Deck-v0.5.1-portable.exe`** - standalone single-file portable executable (no external DLLs needed; copy anywhere and run).
+- **`LLM-Deck-v0.5.1-win64.zip`** - portable zip bundle with `install.ps1` / `uninstall.ps1`.
 
 ### Install from source or zip
 

@@ -1,7 +1,7 @@
 # Build release binary, run tests, and package dist\LLM-Deck-v0.2.0-win64.zip (+ Inno Setup exe if ISCC is installed).
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$version = '0.5.0'
+$version = '0.5.1'
 $dist = Join-Path $repo 'dist'
 $stage = Join-Path $dist "LLM-Deck-v$version-win64"
 

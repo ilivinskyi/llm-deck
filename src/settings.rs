@@ -11,6 +11,8 @@ pub struct AppSettings {
     pub default_lan: bool,
     pub close_to_tray: bool,
     pub auto_start: bool,
+    #[serde(default)]
+    pub root_configured: bool,
 }
 
 impl Default for AppSettings {
@@ -25,6 +27,7 @@ impl Default for AppSettings {
             default_lan: true,
             close_to_tray: false,
             auto_start: query_autostart(),
+            root_configured: false,
         }
     }
 }

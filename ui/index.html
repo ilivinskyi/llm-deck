@@ -629,7 +629,10 @@
       <div class="wiz-step">
         <div class="wiz-head">
           <div class="wiz-title"><span class="step-num">2</span> Choose &amp; Install Backend</div>
-          <span class="mono-line" id="wizRootLabel">Root: -</span>
+          <div class="active-btns">
+            <span class="mono-line" id="wizRootLabel">Root: -</span>
+            <button class="btn btn-sm" id="wizChangeRootBtn">Change Folder...</button>
+          </div>
         </div>
         <div class="backend-grid" id="wizBackends"></div>
       </div>
@@ -770,8 +773,11 @@
         <div class="card">
           <div class="card-label"><span>App Preferences</span><span>Ctrl+1..5 switches tabs</span></div>
           <div class="field">
-            <label for="cfgRoot">LLM Install Root (contains scripts\, basalt\, logs\)</label>
-            <input type="text" id="cfgRoot" placeholder="%LOCALAPPDATA%\LLMDeck\runtime" />
+            <label for="cfgRoot">LLM Install Root (contains models\, basalt\, llama.cpp\, logs\)</label>
+            <div style="display:flex; gap:8px;">
+              <input type="text" id="cfgRoot" placeholder="%LOCALAPPDATA%\LLMDeck\runtime" style="flex:1;" />
+              <button class="btn btn-sm" id="cfgBrowseRootBtn">Browse...</button>
+            </div>
           </div>
           <div class="check-row">
             <div>
@@ -816,6 +822,22 @@
     </section>
   </main>
 
+  <div id="rootPickerModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.68); z-index:999; align-items:center; justify-content:center; padding:20px;">
+    <div class="card" style="width:100%; max-width:540px; border:1px solid var(--border); box-shadow:0 20px 50px rgba(0,0,0,0.6);">
+      <div class="card-label" style="margin-bottom:8px;"><span>Choose Install Folder</span><span id="modalDiskFree">-</span></div>
+      <div class="preset-note" style="margin-bottom:12px;">
+        Pick where LLM Deck should store inference engines (Basalt / llama.cpp) and downloaded models (5-60 GB each). You can change this later in Settings.
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:14px;">
+        <input type="text" id="modalRootInput" style="flex:1;" />
+        <button class="btn btn-sm" id="modalBrowseBtn">Browse...</button>
+      </div>
+      <div class="active-btns" style="justify-content:flex-end;">
+        <button class="btn btn-sm" id="modalCancelBtn">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="modalConfirmBtn">Use This Folder &amp; Continue</button>
+      </div>
+    </div>
+  </div>
   <div class="toast" id="toast"></div>
 
 <script>
@@ -1313,7 +1335,8 @@
     const hw = w.hardware;
     const adv = w.advice;
     renderJobPanel(w.job);
-    $('wizRootLabel').textContent = `Install Root: ${w.root} (change in Settings)`;
+    const freeTxt = w.root_free_gb != null ? ` (${w.root_free_gb.toFixed(1)} GB free)` : '';
+    $('wizRootLabel').textContent = `Folder: ${w.root}${freeTxt}`;
     $('wizTierSummary').textContent = adv.tier_summary;
 
     const ramMeta = `${hw.ram_type || 'RAM'}${hw.ram_speed_mts ? ' ' + hw.ram_speed_mts + ' MT/s' : ''} · Commit ${hw.commit_limit_gb.toFixed(1)} GB`;
@@ -1506,7 +1529,41 @@ aider --model openai/${modelId}
     }
   }
 
+  let pendingRootAction = null;
+
+  async function refreshModalDiskFree(path) {
+    try {
+      const res = await api('/api/disk-free?path=' + encodeURIComponent(path));
+      $('modalDiskFree').textContent = res.free_gb != null ? `${res.free_gb.toFixed(1)} GB free on drive` : 'Drive space unknown';
+    } catch {
+      $('modalDiskFree').textContent = '';
+    }
+  }
+
+  function openRootPickerModal(onConfirm) {
+    pendingRootAction = onConfirm || null;
+    const cur = (lastWizard && lastWizard.root) || (lastState && lastState.root) || '';
+    $('modalRootInput').value = cur;
+    $('modalConfirmBtn').textContent = onConfirm ? 'Use This Folder & Continue' : 'Save Folder';
+    $('rootPickerModal').style.display = 'flex';
+    refreshModalDiskFree(cur);
+  }
+
+  function closeRootPickerModal() {
+    $('rootPickerModal').style.display = 'none';
+    pendingRootAction = null;
+  }
+
+  function ensureRootConfigured(actionFn) {
+    if (lastWizard && lastWizard.root_needs_choice) {
+      openRootPickerModal(actionFn);
+      return false;
+    }
+    return true;
+  }
+
   async function installBackend(backend) {
+    if (!ensureRootConfigured(() => installBackend(backend))) return;
     const res = await api('/api/wizard/install-backend', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1518,6 +1575,7 @@ aider --model openai/${modelId}
   }
 
   async function downloadModel(model_id) {
+    if (!ensureRootConfigured(() => downloadModel(model_id))) return;
     const res = await api('/api/wizard/download-model', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1529,6 +1587,7 @@ aider --model openai/${modelId}
   }
 
   async function downloadHfRepo(repo_id) {
+    if (!ensureRootConfigured(() => downloadHfRepo(repo_id))) return;
     const res = await api('/api/wizard/download-hf', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1601,6 +1660,45 @@ aider --model openai/${modelId}
   });
   $('quitAppBtn').addEventListener('click', () => api('/api/quit', { method: 'POST' }));
   $('wizRescanBtn').addEventListener('click', () => refreshWizard(true));
+  $('wizChangeRootBtn').addEventListener('click', () => openRootPickerModal(null));
+  $('cfgBrowseRootBtn').addEventListener('click', async () => {
+    const res = await api('/api/browse-folder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initial: $('cfgRoot').value.trim() })
+    });
+    if (res.ok && res.path) $('cfgRoot').value = res.path;
+  });
+  $('modalRootInput').addEventListener('input', e => refreshModalDiskFree(e.target.value.trim()));
+  $('modalBrowseBtn').addEventListener('click', async () => {
+    const res = await api('/api/browse-folder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initial: $('modalRootInput').value.trim() })
+    });
+    if (res.ok && res.path) {
+      $('modalRootInput').value = res.path;
+      $('modalDiskFree').textContent = res.free_gb != null ? `${res.free_gb.toFixed(1)} GB free on drive` : '';
+    }
+  });
+  $('modalCancelBtn').addEventListener('click', closeRootPickerModal);
+  $('modalConfirmBtn').addEventListener('click', async () => {
+    const chosen = $('modalRootInput').value.trim();
+    if (!chosen) { showToast('Please enter or pick a folder path'); return; }
+    const cur = (lastState && lastState.settings) || { default_lan: true, close_to_tray: false, auto_start: false };
+    const res = await api('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...cur, llm_root: chosen, root_configured: true })
+    });
+    if (!res.ok) { showToast(res.error || 'Could not save folder'); return; }
+    const nextAction = pendingRootAction;
+    closeRootPickerModal();
+    await refreshState();
+    await refreshWizard(false);
+    showToast(`Install folder set to ${chosen}`);
+    if (nextAction) await nextAction();
+  });
   $('hfRefreshBtn').addEventListener('click', fetchHfPopular);
   $('hfSourceSelect').addEventListener('change', fetchHfPopular);
   $('wizCopyPromptBtn').addEventListener('click', () => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 - 2026-12-11
+
+- Added a first-install **Choose Install Folder** prompt modal (with native Windows folder picker and live free disk space readout) that asks new users where to store engines and models before their first install or download, then saves it for the project.
+- Added **Change Folder...** in Setup Wizard Step 2 and **Browse...** next to the Install Root field in Settings.
+
 ## 0.5.0 - 2026-12-11
 
 - Added first-class **RTX 40-series (`sm_89`) `Basalt-Ada`** (`v0.7.2-ada.6`) detection, one-click installer routing, `basalt_config.ada.json` generation, and `Qwen4-35B-A3B UD-Q5_K_XL` (`basalt-ada-q5`) recommendation/preset.

@@ -2,7 +2,7 @@
 ; Build with: iscc installer\llm-deck.iss
 
 #define MyAppName "LLM Deck"
-#define MyAppVersion "0.5.0"
+#define MyAppVersion "0.5.1"
 #define MyAppPublisher "ilivinskyi"
 #define MyAppURL "https://github.com/ilivinskyi/llm-deck"
 #define MyAppExeName "llm-deck.exe"

@@ -89,6 +89,73 @@ pub fn query_gpu() -> Option<GpuInfo> {
     })
 }
 
+pub fn query_disk_free_gb(path: &Path) -> Option<f64> {
+    // Walk up to the nearest existing ancestor (or drive root) so non-existent install folders work too.
+    let mut cur = path.to_path_buf();
+    while !cur.exists() {
+        if !cur.pop() {
+            break;
+        }
+    }
+    let query_path = if cur.as_os_str().is_empty() {
+        path.to_path_buf()
+    } else {
+        cur
+    };
+    let mut wide: Vec<u16> = query_path
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .collect();
+    wide.push(0);
+    let mut free_avail: u64 = 0;
+    let mut total_bytes: u64 = 0;
+    let mut total_free: u64 = 0;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(
+            lp_directory_name: *const u16,
+            lp_free_bytes_available_to_caller: *mut u64,
+            lp_total_number_of_bytes: *mut u64,
+            lp_total_number_of_free_bytes: *mut u64,
+        ) -> i32;
+    }
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free_avail,
+            &mut total_bytes,
+            &mut total_free,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    Some(((free_avail as f64 / (1024.0 * 1024.0 * 1024.0)) * 10.0).round() / 10.0)
+}
+
+pub fn pick_folder_dialog(initial: &str) -> Option<String> {
+    let safe_init = initial.replace('\'', "''");
+    let script = format!(
+        "Add-Type -AssemblyName System.Windows.Forms; \
+         $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
+         $d.Description = 'Choose folder for LLM Deck engines and models'; \
+         $d.ShowNewFolderButton = $true; \
+         if (Test-Path '{safe_init}') {{ $d.SelectedPath = '{safe_init}' }}; \
+         if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.SelectedPath }}"
+    );
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-STA", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let chosen = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if chosen.is_empty() { None } else { Some(chosen) }
+}
+
 pub fn query_memory() -> MemoryInfo {
     let mut st: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
     st.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;

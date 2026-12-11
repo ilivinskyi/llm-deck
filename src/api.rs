@@ -6,7 +6,7 @@ use crate::manager::{
 };
 use crate::recommend::build_advice;
 use crate::settings::AppSettings;
-use crate::telemetry::read_api_key;
+use crate::telemetry::{pick_folder_dialog, query_disk_free_gb, read_api_key};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -78,6 +78,11 @@ struct DownloadModelReq {
 #[derive(Deserialize)]
 struct DownloadHfReq {
     repo_id: String,
+}
+
+#[derive(Deserialize)]
+struct BrowseFolderReq {
+    initial: Option<String>,
 }
 
 pub fn start_http_server(state: Arc<Mutex<AppState>>, proxy: EventLoopProxy<UserEvent>) -> u16 {
@@ -194,12 +199,35 @@ fn handle_request(mut req: Request, state: Arc<Mutex<AppState>>, proxy: EventLoo
         (&Method::Post, "/api/settings") => {
             let body = read_body(&mut req);
             match serde_json::from_str::<AppSettings>(&body) {
-                Ok(parsed) => match update_settings(&state, parsed) {
-                    Ok(saved) => respond_json(req, 200, &json!({ "ok": true, "settings": saved })),
-                    Err(e) => respond_json(req, 400, &json!({ "ok": false, "error": e })),
-                },
+                Ok(mut parsed) => {
+                    parsed.root_configured = true;
+                    match update_settings(&state, parsed) {
+                        Ok(saved) => respond_json(req, 200, &json!({ "ok": true, "settings": saved })),
+                        Err(e) => respond_json(req, 400, &json!({ "ok": false, "error": e })),
+                    }
+                }
                 Err(e) => respond_json(req, 400, &json!({ "ok": false, "error": e.to_string() })),
             }
+        }
+        (&Method::Post, "/api/browse-folder") => {
+            let body = read_body(&mut req);
+            let initial = serde_json::from_str::<BrowseFolderReq>(&body)
+                .ok()
+                .and_then(|r| r.initial)
+                .unwrap_or_else(|| state.lock().unwrap().root.display().to_string());
+            match pick_folder_dialog(&initial) {
+                Some(path) => {
+                    let free_gb = query_disk_free_gb(std::path::Path::new(&path));
+                    respond_json(req, 200, &json!({ "ok": true, "path": path, "free_gb": free_gb }))
+                }
+                None => respond_json(req, 200, &json!({ "ok": false, "cancelled": true })),
+            }
+        }
+        (&Method::Get, "/api/disk-free") => {
+            let path = query_param(query, "path")
+                .unwrap_or_else(|| state.lock().unwrap().root.display().to_string());
+            let free_gb = query_disk_free_gb(std::path::Path::new(&path));
+            respond_json(req, 200, &json!({ "ok": true, "path": path, "free_gb": free_gb }))
         }
         (&Method::Get, "/api/basalt-config") => {
             let root = state.lock().unwrap().root.clone();

@@ -42,13 +42,27 @@ LLM Deck scans your hardware, installs the best local inference engine for your 
 - `Ctrl+1` .. `Ctrl+6` - switch between Overview, Setup Wizard, Basalt UI, Logs, Stats, and Settings.
 - `Ctrl+R` - reload the embedded Basalt WebView when on the Basalt UI tab.
 
+## Hardware & Liability Disclaimer
+
+> [!WARNING]
+> **Use at your own risk.**
+> LLM Deck is solely an unofficial desktop launcher and control-panel wrapper around third-party inference engines (`Basalt`, `Basalt-Ada`, `llama.cpp`) and third-party model weights.
+> It does not overclock, undervolt, or modify GPU BIOS/fan settings, and is provided **"as is"** without warranty of any kind.
+> The author is not responsible for any hardware damage, thermal wear, data loss, or system instability.
+
+Running local LLMs places sustained, continuous load on your GPU, VRAM, power delivery, and storage (unlike bursty gaming workloads).
+Before running long sessions, keep these practical checks in mind:
+- **Power connectors (especially 12VHPWR / 12V-2x6 on 350W-600W GPUs):** Make sure the power cable is fully seated with no sharp bends, as loose high-current connectors have been known to overheat or melt under sustained compute loads.
+- **Thermals & power limits:** Monitor GPU core and VRAM temperatures (e.g. with HWiNFO64) and consider a mild power limit (15-20% lower TDP) on high-wattage cards for cooler, quieter operation with minimal speed loss.
+- **SSD wear:** Avoid running models that heavily thrash your Windows swap/pagefile; keep models on a cooled NVMe SSD with plenty of free headroom.
+
 ## Download & Install
 
 Grab the latest build from [GitHub Releases](https://github.com/ilivinskyi/llm-deck/releases):
 
-- **`LLM-Deck-Setup-0.5.1.exe`** - standard per-user Windows installer (no admin required, adds Start Menu / Desktop shortcuts and optional autostart).
-- **`LLM-Deck-v0.5.1-portable.exe`** - standalone single-file portable executable (no external DLLs needed; copy anywhere and run).
-- **`LLM-Deck-v0.5.1-win64.zip`** - portable zip bundle with `install.ps1` / `uninstall.ps1`.
+- **`LLM-Deck-Setup-0.5.2.exe`** - standard per-user Windows installer (no admin required, adds Start Menu / Desktop shortcuts and optional autostart).
+- **`LLM-Deck-v0.5.2-portable.exe`** - standalone single-file portable executable (no external DLLs needed; copy anywhere and run).
+- **`LLM-Deck-v0.5.2-win64.zip`** - portable zip bundle with `install.ps1` / `uninstall.ps1`.
 
 ### Install from source or zip
 

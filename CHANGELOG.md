@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2 - 2026-12-11
+
+- **Auto-stop on quit:** Exiting LLM Deck (closing the window when minimize-to-tray is off, or clicking Quit in tray/Settings) now cleanly stops running `basalt.exe` / `llama-server.exe` processes and frees VRAM.
+- **Pre-download disk space guard:** Checks free space on the target drive before starting curated or Live HF model downloads (requires model size + 2 GB headroom).
+- **Hardware & liability disclaimer:** Added a concise non-intrusive footer disclaimer in the app and a dedicated Hardware & Liability Warning section in `README.md`.
+
 ## 0.5.1 - 2026-12-11
 
 - Added a first-install **Choose Install Folder** prompt modal (with native Windows folder picker and live free disk space readout) that asks new users where to store engines and models before their first install or download, then saves it for the project.

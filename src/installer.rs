@@ -5,7 +5,7 @@ use crate::recommend::{
     BASALT_ADA_VERSION, BASALT_VERSION, HardwareAdvice, LLAMA_BUILD, LlamaTune,
     ModelRecommendation, generate_basalt_ada_config, generate_basalt_config,
 };
-use crate::telemetry::CREATE_NO_WINDOW;
+use crate::telemetry::{CREATE_NO_WINDOW, query_disk_free_gb};
 use serde::Serialize;
 use std::fs;
 use std::os::windows::process::CommandExt;
@@ -244,6 +244,15 @@ fn run_download_hf_repo(
 ) -> Result<(), String> {
     tracker.set_stage(format!("Resolving best GGUF quant in {repo_id} for your GPU..."));
     let resolved = resolve_best_gguf(repo_id, hw)?;
+    if let Some(free_gb) = query_disk_free_gb(root) {
+        let needed = resolved.total_gb + 2.0;
+        if free_gb < needed {
+            return Err(format!(
+                "Not enough free disk space in {}: need {:.1} GB (model {:.1} GB + 2 GB headroom), only {:.1} GB free.",
+                root.display(), needed, resolved.total_gb, free_gb
+            ));
+        }
+    }
     tracker.log(format!(
         "Selected {} ({:.1} GB, {} file(s), {})",
         resolved.quant_label,
@@ -473,6 +482,15 @@ fn run_download_model(
     root: &Path,
     tracker: &JobTracker,
 ) -> Result<(), String> {
+    if let Some(free_gb) = query_disk_free_gb(root) {
+        let needed = model.size_gb + 2.0;
+        if free_gb < needed {
+            return Err(format!(
+                "Not enough free disk space in {}: need {:.1} GB (model {:.1} GB + 2 GB headroom), only {:.1} GB free.",
+                root.display(), needed, model.size_gb, free_gb
+            ));
+        }
+    }
     let model_dir = root.join("models").join(&model.dir_name);
     fs::create_dir_all(&model_dir).map_err(|e| format!("create model dir: {e}"))?;
     let _ = ensure_api_key(root);

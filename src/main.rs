@@ -230,6 +230,7 @@ fn main() {
                     window.set_visible(false);
                     window_visible = false;
                 } else {
+                    let _ = manager::stop_all_servers(&close_state);
                     let _ = std::fs::remove_file(instance_port_path());
                     std::process::exit(0);
                 }
@@ -266,6 +267,7 @@ fn main() {
                 }
             }
             Event::UserEvent(UserEvent::Quit) => {
+                let _ = manager::stop_all_servers(&close_state);
                 let _ = std::fs::remove_file(instance_port_path());
                 std::process::exit(0);
             }

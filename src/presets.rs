@@ -1,7 +1,11 @@
 use crate::recommend::LlamaTune;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+fn default_llama_engine() -> Engine {
+    Engine::Llama
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CustomPreset {
@@ -9,16 +13,34 @@ pub struct CustomPreset {
     pub name: String,
     pub ctx: String,
     pub port: u16,
+    #[serde(default = "default_llama_engine")]
+    pub engine: Engine,
     pub opencode_model: String,
     pub note: String,
     pub repo_id: String,
     pub dir_name: String,
     pub entry_file: String,
+    #[serde(default)]
+    pub custom_path: Option<String>,
     pub model_alias: String,
-    pub llama_tune: LlamaTune,
+    #[serde(default)]
+    pub llama_tune: Option<LlamaTune>,
 }
 
-pub fn custom_presets_path(root: &Path) -> std::path::PathBuf {
+impl CustomPreset {
+    pub fn resolved_model_path(&self, root: &Path) -> PathBuf {
+        if let Some(ref p) = self.custom_path {
+            if !p.trim().is_empty() {
+                return PathBuf::from(p);
+            }
+        }
+        root.join("models")
+            .join(&self.dir_name)
+            .join(self.entry_file.replace('/', "\\"))
+    }
+}
+
+pub fn custom_presets_path(root: &Path) -> PathBuf {
     root.join("custom-presets.json")
 }
 
@@ -44,7 +66,19 @@ pub fn upsert_custom_preset(root: &Path, preset: CustomPreset) -> Result<(), Str
     fs::write(custom_presets_path(root), json).map_err(|e| format!("write custom-presets.json: {e}"))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub fn remove_custom_preset(root: &Path, id: &str) -> Result<bool, String> {
+    let mut list = load_custom_presets(root);
+    let before = list.len();
+    list.retain(|p| p.id != id);
+    if list.len() == before {
+        return Ok(false);
+    }
+    let json = serde_json::to_string_pretty(&list).map_err(|e| format!("serialize custom presets: {e}"))?;
+    fs::write(custom_presets_path(root), json).map_err(|e| format!("write custom-presets.json: {e}"))?;
+    Ok(true)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
     Basalt,

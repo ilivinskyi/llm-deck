@@ -1,7 +1,9 @@
+use crate::gguf::{build_imported_preset, total_model_size_gb};
 use crate::hardware::{HardwareProfile, detect_hardware};
 use crate::installer::{JobSnapshot, JobTracker, build_harness_prompt, ensure_api_key};
 use crate::presets::{
     CustomPreset, Engine, PRESETS, Preset, find_custom_preset, find_preset, load_custom_presets,
+    remove_custom_preset, upsert_custom_preset,
 };
 use crate::recommend::{
     HardwareAdvice, LlamaTune, build_advice, generate_basalt_ada_config,
@@ -10,7 +12,7 @@ use crate::recommend::{
 use crate::settings::{AppSettings, load_settings, save_settings};
 use crate::telemetry::{
     CREATE_NO_WINDOW, GpuInfo, LiveMetrics, MemoryInfo, PingResult, RunningServer,
-    any_server_process_alive, detect_lan_ip, detect_running_server, ping_inference,
+    any_server_process_alive, detect_lan_ip, detect_running_server, is_port_in_use, ping_inference,
     query_disk_free_gb, query_gpu, query_live_metrics, query_memory, read_api_key,
 };
 use chrono::{DateTime, Utc};
@@ -88,6 +90,8 @@ pub struct PresetStatus {
     pub note: String,
     pub installed: bool,
     pub backend_installed: bool,
+    pub size_gb: Option<f64>,
+    pub is_custom: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -192,6 +196,13 @@ impl AppState {
                     }
                     Engine::Llama => self.hardware.backends.llama_installed,
                 };
+                let model_path = preset_model_path(&self.root, p.id);
+                let installed = model_path.as_ref().is_some_and(|path| path.exists());
+                let size_gb = if installed {
+                    model_path.as_ref().map(|path| total_model_size_gb(path))
+                } else {
+                    None
+                };
                 PresetStatus {
                     id: p.id.to_string(),
                     name: p.name.to_string(),
@@ -201,28 +212,41 @@ impl AppState {
                     supports_lan: p.supports_lan,
                     opencode_model: p.opencode_model.to_string(),
                     note: p.note.to_string(),
-                    installed: preset_model_path(&self.root, p.id).is_some_and(|path| path.exists()),
+                    installed,
                     backend_installed,
+                    size_gb,
+                    is_custom: false,
                 }
             })
             .collect();
         for cp in load_custom_presets(&self.root) {
-            let entry_path = self
-                .root
-                .join("models")
-                .join(&cp.dir_name)
-                .join(cp.entry_file.replace('/', "\\"));
+            let entry_path = cp.resolved_model_path(&self.root);
+            let installed = entry_path.exists();
+            let size_gb = if installed {
+                Some(total_model_size_gb(&entry_path))
+            } else {
+                None
+            };
+            let backend_installed = match cp.engine {
+                Engine::Basalt => {
+                    self.hardware.backends.basalt_installed
+                        && self.hardware.backends.basalt_venv_ready
+                }
+                Engine::Llama => self.hardware.backends.llama_installed,
+            };
             presets.push(PresetStatus {
                 id: cp.id,
                 name: cp.name,
                 ctx: cp.ctx,
                 port: cp.port,
-                engine: Engine::Llama,
+                engine: cp.engine,
                 supports_lan: true,
                 opencode_model: cp.opencode_model,
                 note: cp.note,
-                installed: entry_path.exists(),
-                backend_installed: self.hardware.backends.llama_installed,
+                installed,
+                backend_installed,
+                size_gb,
+                is_custom: true,
             });
         }
         AppSnapshot {
@@ -303,9 +327,12 @@ pub fn spawn_poller(state: Arc<Mutex<AppState>>) {
                 } else if !process_alive && started.elapsed() > Duration::from_secs(6) {
                     let failed = s.starting_preset.take().unwrap_or_default();
                     s.starting_since = None;
-                    s.last_error = Some(format!(
-                        "Failed to start '{failed}'. Check the Logs tab for details."
-                    ));
+                    let tail = read_crash_tail(&s.root, &failed);
+                    s.last_error = Some(if tail.is_empty() {
+                        format!("Failed to start '{failed}'. Check the Logs tab for details.")
+                    } else {
+                        format!("Failed to start '{failed}': {tail}")
+                    });
                 } else if started.elapsed() > Duration::from_secs(150) {
                     let failed = s.starting_preset.take().unwrap_or_default();
                     s.starting_since = None;
@@ -460,6 +487,16 @@ pub fn start_preset(state: &Arc<Mutex<AppState>>, preset_id: &str, lan: bool) ->
     }
 
     stop_all_servers(state)?;
+
+    let target_port = builtin
+        .map(|p| p.port)
+        .or_else(|| custom.as_ref().map(|c| c.port))
+        .unwrap_or(8085);
+    if is_port_in_use(target_port) {
+        return Err(format!(
+            "Port {target_port} is already in use by another application. Stop that app or change the port in Settings."
+        ));
+    }
 
     let log_dir = root.join("logs");
     let _ = fs::create_dir_all(&log_dir);
@@ -862,16 +899,69 @@ fn build_custom_launch_command(
     preset: &CustomPreset,
     lan: bool,
 ) -> Result<Command, String> {
-    let model_path = root
-        .join("models")
-        .join(&preset.dir_name)
-        .join(preset.entry_file.replace('/', "\\"));
+    let model_path = preset.resolved_model_path(root);
     if !model_path.exists() {
         return Err(format!(
-            "Model file not found: {}. Download it again in the Setup Wizard tab.",
+            "Model file not found: {}. Download or re-import it in the Setup Wizard tab.",
             model_path.display()
         ));
     }
+    let key_file = root.join("api-keys.txt");
+
+    if preset.engine == Engine::Basalt {
+        let basalt_dir = root.join("basalt");
+        let exe = basalt_dir.join("bin").join("basalt.exe");
+        if !exe.exists() {
+            return Err(format!(
+                "Basalt is not installed ({}). Install it in the Setup Wizard tab.",
+                exe.display()
+            ));
+        }
+        let cfg_path = basalt_dir.join(format!("basalt_config.{}.json", preset.id));
+        if !cfg_path.exists() {
+            let cfg_json = serde_json::json!({
+                "version": 2,
+                "models": [{
+                    "model": model_path.display().to_string(),
+                    "alias": preset.model_alias,
+                    "gpu": "0",
+                    "max-context": 262144,
+                    "kv": "int8",
+                    "vision": "dynamic",
+                    "max-running": 1,
+                    "fit-max-tokens": true,
+                    "thinking-loop-tokens": 256
+                }],
+                "engine": {
+                    "resident-experts": true,
+                    "resident-budget-gib": if hw.ram_total_gb >= 48.0 { 10 } else { 5 },
+                    "expert-cache": "auto",
+                    "vram-reserve-mib": 1024,
+                    "ram-reserve-mib": 2048,
+                    "checkpoint-pool-mib": 1024,
+                    "conversation-cache-mib": 1024,
+                    "conversation-cache-slots": 4,
+                    "ple-io": "direct",
+                    "stall-seconds": 120
+                },
+                "server": { "host": "127.0.0.1", "port": preset.port }
+            });
+            let _ = fs::write(&cfg_path, serde_json::to_string_pretty(&cfg_json).unwrap_or_default());
+        }
+        let venv_py = basalt_dir.join(".venv").join("Scripts").join("python.exe");
+        let mut cmd = Command::new(&exe);
+        let cur_path = std::env::var("PATH").unwrap_or_default();
+        cmd.env("PATH", format!("{};{cur_path}", root.join("llama.cpp").display()));
+        cmd.args(["serve", "--config"])
+            .arg(&cfg_path)
+            .arg("--python")
+            .arg(&venv_py);
+        if lan {
+            cmd.args(["--host", "0.0.0.0", "--api-key-file"]).arg(&key_file);
+        }
+        return Ok(cmd);
+    }
+
     let exe = root.join("llama.cpp").join("llama-server.exe");
     if !exe.exists() {
         return Err(format!(
@@ -879,8 +969,23 @@ fn build_custom_launch_command(
             exe.display()
         ));
     }
-    let key_file = root.join("api-keys.txt");
-    let tune = &preset.llama_tune;
+    let default_tune = LlamaTune {
+        ctx: 32_768,
+        slots: 1,
+        cpu_moe: 0,
+        ubatch: 2048,
+        kv_type: "q8_0".to_string(),
+        flash_attn: !hw.is_pascal,
+        temp: 0.7,
+        top_p: 0.95,
+        top_k: 40,
+        min_p: 0.0,
+        presence_penalty: 0.0,
+        repeat_penalty: 1.0,
+        lazy_mode: false,
+        tensor_overrides: vec![],
+    };
+    let tune = preset.llama_tune.as_ref().unwrap_or(&default_tune);
     let batch = tune.ubatch.max(2048);
     let listen_host = if lan { "0.0.0.0" } else { "127.0.0.1" };
     let threads = hw.cpu_recommended_threads.max(4);
@@ -1065,24 +1170,180 @@ pub fn test_running_inference(state: &Arc<Mutex<AppState>>) -> Result<PingResult
     ping_inference(&srv, key.as_deref())
 }
 
-pub fn read_basalt_config(root: &Path) -> Result<(String, String), String> {
-    let path = root.join("basalt").join("basalt_config.json");
-    let text = fs::read_to_string(&path)
-        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-    Ok((path.display().to_string(), text))
+pub fn import_local_model(state: &Arc<Mutex<AppState>>, file_path: &Path) -> Result<String, String> {
+    let (root, hw) = {
+        let s = state.lock().unwrap();
+        (s.root.clone(), s.hardware.clone())
+    };
+    let (preset, summary) = build_imported_preset(file_path, &hw)?;
+    upsert_custom_preset(&root, preset)?;
+    Ok(summary)
 }
 
-pub fn save_basalt_config(root: &Path, raw: &str) -> Result<String, String> {
+pub fn delete_preset_model(state: &Arc<Mutex<AppState>>, preset_id: &str) -> Result<String, String> {
+    let (root, running_id) = {
+        let s = state.lock().unwrap();
+        (
+            s.root.clone(),
+            s.running.as_ref().map(|r| r.preset_id.clone()),
+        )
+    };
+    if running_id.as_deref() == Some(preset_id) {
+        return Err("Stop the server before deleting its model.".to_string());
+    }
+    let models_root = root.join("models");
+
+    if let Some(cp) = find_custom_preset(&root, preset_id) {
+        let path = cp.resolved_model_path(&root);
+        let inside_models = path.starts_with(&models_root);
+        let _ = remove_custom_preset(&root, preset_id);
+        if inside_models && path.exists() {
+            let freed = total_model_size_gb(&path);
+            if let Some(parent) = path.parent() {
+                if parent != models_root && parent.starts_with(&models_root) {
+                    let _ = fs::remove_dir_all(parent);
+                } else {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+            return Ok(format!("Deleted '{}' (freed ~{freed:.1} GB).", cp.name));
+        }
+        return Ok(format!(
+            "Removed imported preset '{}' (external file kept on disk).",
+            cp.name
+        ));
+    }
+
+    let Some(path) = preset_model_path(&root, preset_id) else {
+        return Err(format!("Unknown preset: {preset_id}"));
+    };
+    if !path.exists() {
+        return Err("Model file is already removed.".to_string());
+    }
+    let freed = total_model_size_gb(&path);
+    // Delete sibling shards if split GGUF, otherwise just the file.
+    let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+    if let Some(idx) = fname.find("-00001-of-") {
+        let prefix = &fname[..idx];
+        if let Some(parent) = path.parent() {
+            if let Ok(rd) = fs::read_dir(parent) {
+                for e in rd.flatten() {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    if n.starts_with(prefix) && n.ends_with(".gguf") {
+                        let _ = fs::remove_file(e.path());
+                    }
+                }
+            }
+        }
+    } else {
+        fs::remove_file(&path).map_err(|e| format!("Failed to delete {}: {e}", path.display()))?;
+    }
+    Ok(format!("Deleted model for '{preset_id}' (freed ~{freed:.1} GB)."))
+}
+
+pub fn build_diagnostics(state: &Arc<Mutex<AppState>>) -> String {
+    let (root, hw, running, last_err) = {
+        let s = state.lock().unwrap();
+        (
+            s.root.clone(),
+            s.hardware.clone(),
+            s.running.clone(),
+            s.last_error.clone(),
+        )
+    };
+    let key = read_api_key(&root);
+    let logs = read_logs(&root, None, 30);
+    let mut log_text = logs.content;
+    if let Some(ref k) = key {
+        if !k.is_empty() {
+            log_text = log_text.replace(k, "<REDACTED>");
+        }
+    }
+    format!(
+        "=== LLM Deck Diagnostics (v{}) ===\n\
+         GPU: {} ({:.1} GB VRAM, sm_{}, driver {})\n\
+         CPU/RAM: {} threads, {:.1} GB {} ({} MT/s), Commit {:.1} GB\n\
+         Root: {} (free: {} GB)\n\
+         Running: {}\n\
+         Last Error: {}\n\n\
+         --- Recent Log ({}) ---\n{}",
+        env!("CARGO_PKG_VERSION"),
+        if hw.gpu_present { &hw.gpu_name } else { "None" },
+        hw.vram_gb,
+        hw.compute_cap,
+        hw.driver_version,
+        hw.cpu_logical_cores,
+        hw.ram_total_gb,
+        hw.ram_type,
+        hw.ram_speed_mts,
+        hw.commit_limit_gb,
+        root.display(),
+        query_disk_free_gb(&root)
+            .map(|g| format!("{g:.1}"))
+            .unwrap_or_else(|| "?".to_string()),
+        running
+            .map(|r| format!("{} (port {}, loaded={})", r.preset_id, r.port, r.loaded))
+            .unwrap_or_else(|| "None".to_string()),
+        last_err.unwrap_or_else(|| "None".to_string()),
+        logs.selected.unwrap_or_else(|| "none".to_string()),
+        log_text
+    )
+}
+
+fn read_crash_tail(root: &Path, preset_id: &str) -> String {
+    let log_dir = root.join("logs");
+    for name in [format!("{preset_id}.log"), format!("{preset_id}.log.out")] {
+        let p = log_dir.join(&name);
+        if let Ok(text) = fs::read_to_string(&p) {
+            let lines: Vec<&str> = text
+                .lines()
+                .map(|l| l.trim())
+                .filter(|l| !l.is_empty())
+                .collect();
+            if !lines.is_empty() {
+                let start = lines.len().saturating_sub(3);
+                return lines[start..].join(" | ");
+            }
+        }
+    }
+    String::new()
+}
+
+const ALLOWED_BASALT_CFGS: &[&str] = &[
+    "basalt_config.json",
+    "basalt_config.mxfp8.json",
+    "basalt_config.ada.json",
+];
+
+fn safe_basalt_cfg_name(requested: Option<&str>) -> &'static str {
+    let req = requested.unwrap_or("basalt_config.json").trim();
+    ALLOWED_BASALT_CFGS
+        .iter()
+        .copied()
+        .find(|&name| name == req)
+        .unwrap_or("basalt_config.json")
+}
+
+pub fn read_basalt_config(root: &Path, file: Option<&str>) -> Result<(String, String, &'static str), String> {
+    let fname = safe_basalt_cfg_name(file);
+    let path = root.join("basalt").join(fname);
+    let text = fs::read_to_string(&path)
+        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+    Ok((path.display().to_string(), text, fname))
+}
+
+pub fn save_basalt_config(root: &Path, file: Option<&str>, raw: &str) -> Result<String, String> {
+    let fname = safe_basalt_cfg_name(file);
     // Validate JSON syntax before touching the file
     let parsed: serde_json::Value =
         serde_json::from_str(raw).map_err(|e| format!("Invalid JSON: {e}"))?;
     let pretty = serde_json::to_string_pretty(&parsed).map_err(|e| e.to_string())?;
-    let path = root.join("basalt").join("basalt_config.json");
+    let path = root.join("basalt").join(fname);
     if path.exists() {
         let stamp = Utc::now().format("%Y-%m-%d-%H%M%S");
         let backup = root
             .join("basalt")
-            .join(format!("basalt_config.json.bak-{stamp}"));
+            .join(format!("{fname}.bak-{stamp}"));
         let _ = fs::copy(&path, &backup);
     }
     fs::write(&path, pretty).map_err(|e| format!("Write failed: {e}"))?;
@@ -1149,8 +1410,8 @@ mod tests {
         fs::create_dir_all(&bdir).unwrap();
         fs::write(bdir.join("basalt_config.json"), r#"{"version": 2}"#).unwrap();
 
-        assert!(save_basalt_config(&root, "{not valid json").is_err());
-        assert!(save_basalt_config(&root, r#"{"version":2,"ok":true}"#).is_ok());
+        assert!(save_basalt_config(&root, None, "{not valid json").is_err());
+        assert!(save_basalt_config(&root, None, r#"{"version":2,"ok":true}"#).is_ok());
 
         let backups: Vec<_> = fs::read_dir(&bdir)
             .unwrap()

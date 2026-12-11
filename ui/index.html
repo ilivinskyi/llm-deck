@@ -597,7 +597,11 @@
       </div>
 
       <div class="section-head">
-        <span class="section-title">Presets</span>
+        <div class="active-btns">
+          <span class="section-title">Presets</span>
+          <button class="btn btn-sm" id="importModelBtn" title="Import an existing .gguf or .basalt model file from disk and auto-generate its config">Import Model...</button>
+          <button class="btn btn-sm" id="openModelsFolderBtn" title="Open the models folder in Windows Explorer">Models Folder</button>
+        </div>
         <div style="display:flex;align-items:center;gap:14px">
           <label class="lan-toggle" title="Show presets whose model files are not downloaded yet">
             <input type="checkbox" id="showAllPresetsToggle" />
@@ -802,13 +806,26 @@
           </div>
           <div class="active-btns" style="margin-top:14px;">
             <button class="btn btn-primary" id="saveSettingsBtn">Save Preferences</button>
+            <button class="btn" id="checkUpdatesBtn">Check for Updates</button>
+            <button class="btn" id="copyDiagBtn">Copy Diagnostics</button>
             <button class="btn btn-danger" id="resetStatsBtn">Reset Stats</button>
             <button class="btn" id="quitAppBtn">Quit App</button>
           </div>
+          <div id="updatesBox" style="margin-top:10px;"></div>
         </div>
 
         <div class="card">
-          <div class="card-label"><span>Basalt Config</span><span class="mono-line" id="basaltCfgPath">-</span></div>
+          <div class="card-label">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span>Basalt Config</span>
+              <select id="basaltCfgSelect" style="font-size:11.5px; padding:3px 6px;">
+                <option value="basalt_config.json">basalt_config.json (NVFP4)</option>
+                <option value="basalt_config.mxfp8.json">basalt_config.mxfp8.json (MXFP8)</option>
+                <option value="basalt_config.ada.json">basalt_config.ada.json (Ada)</option>
+              </select>
+            </div>
+            <span class="mono-line" id="basaltCfgPath">-</span>
+          </div>
           <textarea class="code-editor" id="basaltCfgEditor" spellcheck="false" placeholder="Loading basalt_config.json..."></textarea>
           <div class="active-btns" style="margin-top:10px; justify-content: space-between;">
             <span class="preset-note">Auto-creates a timestamped backup before saving. Restart Basalt to apply.</span>
@@ -989,7 +1006,8 @@
 
   async function loadBasaltConfig() {
     try {
-      const res = await api('/api/basalt-config');
+      const fname = $('basaltCfgSelect') ? $('basaltCfgSelect').value : 'basalt_config.json';
+      const res = await api('/api/basalt-config?file=' + encodeURIComponent(fname));
       if (res.ok) {
         $('basaltCfgPath').textContent = res.path;
         $('basaltCfgEditor').value = res.content;
@@ -1023,13 +1041,14 @@
 
   async function saveBasaltConfig() {
     const content = $('basaltCfgEditor').value;
+    const file = $('basaltCfgSelect') ? $('basaltCfgSelect').value : 'basalt_config.json';
     const res = await api('/api/basalt-config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content })
+      body: JSON.stringify({ file, content })
     });
     if (res.ok) {
-      showToast('Saved basalt_config.json (backup created)');
+      showToast(`Saved ${file} (backup created)`);
       await loadBasaltConfig();
     } else {
       showToast(res.error || 'Invalid JSON');
@@ -1074,7 +1093,7 @@
     // Banner
     const banner = $('bannerSlot');
     if (s.last_error) {
-      banner.innerHTML = `<div class="banner error"><span>${escapeHtml(s.last_error)}</span><button class="btn btn-sm" onclick="switchTab('logs')">View Logs</button></div>`;
+      banner.innerHTML = `<div class="banner error"><span>${escapeHtml(s.last_error)}</span><div class="active-btns"><button class="btn btn-sm" onclick="copyDiagnostics()">Copy Diagnostics</button><button class="btn btn-sm" onclick="switchTab('logs')">View Logs</button></div></div>`;
     } else if (s.starting_preset) {
       banner.innerHTML = `<div class="banner info"><span>Starting <strong>${escapeHtml(s.starting_preset)}</strong>${s.starting_lan ? ' in LAN mode' : ''}... waiting for /health</span></div>`;
     } else {
@@ -1163,14 +1182,21 @@
       const isThis = running && running.loaded && running.preset_id === p.id;
       const lanAllowed = p.supports_lan && wantLan;
       const ready = p.installed && p.backend_installed;
+      const sizeBadge = p.size_gb != null ? `<span class="badge muted">${p.size_gb.toFixed(1)} GB</span>` : '';
       const modeLabel = isThis
         ? (running.lan ? 'Running (LAN)' : 'Running (Local)')
         : (ready ? `:${p.port} / ${p.ctx}` : (!p.backend_installed ? 'Backend not installed' : 'Model not downloaded'));
-      const btnHtml = isThis
-        ? `<button class="btn btn-sm" onclick="startPreset('${p.id}', ${lanAllowed})">${p.supports_lan && running.lan !== wantLan ? (wantLan ? 'Switch to LAN' : 'Switch to Local') : 'Restart'}</button>`
+      const primaryBtn = isThis
+        ? `<button class="btn btn-sm" onclick="startPreset('${escapeJs(p.id)}', ${lanAllowed})">${p.supports_lan && running.lan !== wantLan ? (wantLan ? 'Switch to LAN' : 'Switch to Local') : 'Restart'}</button>`
         : ready
-          ? `<button class="btn btn-sm btn-primary" onclick="startPreset('${p.id}', ${lanAllowed})">Start</button>`
-          : `<button class="btn btn-sm" onclick="switchTab('wizard')">Setup</button>`;
+          ? `<button class="btn btn-sm btn-primary" onclick="startPreset('${escapeJs(p.id)}', ${lanAllowed})">Start</button>`
+          : (p.installed && !p.backend_installed)
+            ? `<button class="btn btn-sm btn-primary" onclick="switchTab('wizard'); installBackend('${escapeJs(p.engine)}')">Install ${escapeHtml(p.engine)}</button>`
+            : `<button class="btn btn-sm" onclick="switchTab('wizard')">Setup</button>`;
+      const delBtn = (p.installed && !isThis)
+        ? `<button class="btn btn-sm btn-danger" onclick="deleteModelPreset('${escapeJs(p.id)}', '${escapeJs(p.name)}')" title="Remove model from disk or custom presets">Delete</button>`
+        : '';
+      const btnHtml = `<div class="active-btns">${delBtn}${primaryBtn}</div>`;
       return `
         <div class="preset-card ${isThis ? 'is-running' : ''}" style="${ready || isThis ? '' : 'opacity:0.74'}">
           <div>
@@ -1179,7 +1205,10 @@
                 <div class="preset-id">${escapeHtml(p.id)}</div>
                 <div class="preset-name">${escapeHtml(p.name)}</div>
               </div>
-              <span class="badge ${isThis ? 'green' : ready ? '' : 'muted'}">${escapeHtml(p.engine)}</span>
+              <div style="display:flex; gap:5px; align-items:center;">
+                ${sizeBadge}
+                <span class="badge ${isThis ? 'green' : ready ? '' : 'muted'}">${escapeHtml(p.engine)}</span>
+              </div>
             </div>
             <div class="preset-note" style="margin-top:6px">${escapeHtml(p.note)}</div>
           </div>
@@ -1638,8 +1667,70 @@ aider --model openai/${modelId}
     return String(str ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
   }
 
+  async function importLocalModel() {
+    const res = await api('/api/models/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    if (res.cancelled) return;
+    if (res.ok) {
+      showToast(res.message || 'Model imported');
+      await refreshState();
+    } else {
+      showToast(res.error || 'Import failed');
+    }
+  }
+
+  async function deleteModelPreset(presetId, name) {
+    if (!confirm(`Delete / remove "${name}" (${presetId})?`)) return;
+    const res = await api('/api/models/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset_id: presetId })
+    });
+    if (res.ok) {
+      showToast(res.message || 'Model deleted');
+      await refreshState();
+      await refreshWizard(false);
+    } else {
+      showToast(res.error || 'Delete failed');
+    }
+  }
+
+  async function copyDiagnostics() {
+    try {
+      const res = await api('/api/diagnostics');
+      if (res.ok) copyText(res.text, 'Diagnostics');
+    } catch {}
+  }
+
+  async function checkUpdates() {
+    const box = $('updatesBox');
+    box.innerHTML = `<div class="preset-note">Checking GitHub releases...</div>`;
+    try {
+      const res = await api('/api/check-updates');
+      if (!res.ok) { box.innerHTML = `<div class="preset-note">Update check failed.</div>`; return; }
+      box.innerHTML = (res.items || []).map(u => `
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:4px 0; font-size:12px;">
+          <span><strong>${escapeHtml(u.name)}</strong>: ${escapeHtml(u.current)} &rarr; ${escapeHtml(u.latest || 'unavailable')}</span>
+          ${u.update_available
+            ? `<button class="btn btn-sm btn-primary" onclick="openExternal('${u.url}')">Update available</button>`
+            : `<span class="badge green">Up to date</span>`}
+        </div>
+      `).join('');
+    } catch {
+      box.innerHTML = `<div class="preset-note">Could not reach GitHub.</div>`;
+    }
+  }
+
   // Wiring
   $('topStopBtn').addEventListener('click', stopServer);
+  $('importModelBtn').addEventListener('click', importLocalModel);
+  $('openModelsFolderBtn').addEventListener('click', () => api('/api/open-models-folder', { method: 'POST' }));
+  $('basaltCfgSelect').addEventListener('change', loadBasaltConfig);
+  $('checkUpdatesBtn').addEventListener('click', checkUpdates);
+  $('copyDiagBtn').addEventListener('click', copyDiagnostics);
   $('lanToggle').addEventListener('change', () => lastState && renderState(lastState));
   $('showAllPresetsToggle').addEventListener('change', () => lastState && renderState(lastState));
   $('basaltCopyKeyBtn').addEventListener('click', copyApiKey);

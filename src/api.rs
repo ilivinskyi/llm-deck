@@ -1,12 +1,16 @@
 use crate::hf::fetch_popular_models;
 use crate::installer::{start_download_hf_repo, start_download_model, start_install_backend};
 use crate::manager::{
-    AppState, launch_opencode, read_basalt_config, read_logs, rescan_hardware, reset_stats,
-    save_basalt_config, start_preset, stop_all_servers, test_running_inference, update_settings,
+    AppState, build_diagnostics, delete_preset_model, import_local_model, launch_opencode,
+    read_basalt_config, read_logs, rescan_hardware, reset_stats, save_basalt_config, start_preset,
+    stop_all_servers, test_running_inference, update_settings,
 };
 use crate::recommend::build_advice;
 use crate::settings::AppSettings;
-use crate::telemetry::{pick_folder_dialog, query_disk_free_gb, read_api_key};
+use crate::telemetry::{
+    check_latest_updates, pick_folder_dialog, pick_model_file_dialog, query_disk_free_gb,
+    read_api_key,
+};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -62,7 +66,20 @@ struct ExternalReq {
 
 #[derive(Deserialize)]
 struct BasaltConfigSaveReq {
+    #[serde(default)]
+    file: Option<String>,
     content: String,
+}
+
+#[derive(Deserialize)]
+struct DeleteModelReq {
+    preset_id: String,
+}
+
+#[derive(Deserialize)]
+struct ImportModelReq {
+    #[serde(default)]
+    path: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -231,9 +248,10 @@ fn handle_request(mut req: Request, state: Arc<Mutex<AppState>>, proxy: EventLoo
         }
         (&Method::Get, "/api/basalt-config") => {
             let root = state.lock().unwrap().root.clone();
-            match read_basalt_config(&root) {
-                Ok((path, content)) => {
-                    respond_json(req, 200, &json!({ "ok": true, "path": path, "content": content }))
+            let file = query_param(query, "file");
+            match read_basalt_config(&root, file.as_deref()) {
+                Ok((path, content, fname)) => {
+                    respond_json(req, 200, &json!({ "ok": true, "path": path, "file": fname, "content": content }))
                 }
                 Err(e) => respond_json(req, 404, &json!({ "ok": false, "error": e })),
             }
@@ -242,12 +260,58 @@ fn handle_request(mut req: Request, state: Arc<Mutex<AppState>>, proxy: EventLoo
             let body = read_body(&mut req);
             let root = state.lock().unwrap().root.clone();
             match serde_json::from_str::<BasaltConfigSaveReq>(&body) {
-                Ok(parsed) => match save_basalt_config(&root, &parsed.content) {
+                Ok(parsed) => match save_basalt_config(&root, parsed.file.as_deref(), &parsed.content) {
                     Ok(path) => respond_json(req, 200, &json!({ "ok": true, "path": path })),
                     Err(e) => respond_json(req, 400, &json!({ "ok": false, "error": e })),
                 },
                 Err(e) => respond_json(req, 400, &json!({ "ok": false, "error": e.to_string() })),
             }
+        }
+        (&Method::Post, "/api/models/import") => {
+            let body = read_body(&mut req);
+            let req_path = serde_json::from_str::<ImportModelReq>(&body)
+                .ok()
+                .and_then(|r| r.path)
+                .filter(|p| !p.trim().is_empty());
+            let chosen = match req_path {
+                Some(p) => Some(p),
+                None => {
+                    let init = state.lock().unwrap().root.join("models").display().to_string();
+                    pick_model_file_dialog(&init)
+                }
+            };
+            match chosen {
+                Some(p) => match import_local_model(&state, std::path::Path::new(&p)) {
+                    Ok(msg) => respond_json(req, 200, &json!({ "ok": true, "message": msg })),
+                    Err(e) => respond_json(req, 400, &json!({ "ok": false, "error": e })),
+                },
+                None => respond_json(req, 200, &json!({ "ok": false, "cancelled": true })),
+            }
+        }
+        (&Method::Post, "/api/models/delete") => {
+            let body = read_body(&mut req);
+            match serde_json::from_str::<DeleteModelReq>(&body) {
+                Ok(parsed) => match delete_preset_model(&state, &parsed.preset_id) {
+                    Ok(msg) => respond_json(req, 200, &json!({ "ok": true, "message": msg })),
+                    Err(e) => respond_json(req, 400, &json!({ "ok": false, "error": e })),
+                },
+                Err(e) => respond_json(req, 400, &json!({ "ok": false, "error": e.to_string() })),
+            }
+        }
+        (&Method::Post, "/api/open-models-folder") => {
+            let dir = state.lock().unwrap().root.join("models");
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+            respond_json(req, 200, &json!({ "ok": true, "path": dir.display().to_string() }));
+        }
+        (&Method::Get, "/api/diagnostics") => {
+            let text = build_diagnostics(&state);
+            respond_json(req, 200, &json!({ "ok": true, "text": text }));
+        }
+        (&Method::Get, "/api/check-updates") => {
+            let hw = state.lock().unwrap().hardware.clone();
+            let items = check_latest_updates(&hw);
+            respond_json(req, 200, &json!({ "ok": true, "items": items }));
         }
         (&Method::Post, "/api/stats/reset") => {
             reset_stats(&state);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 - 2026-12-11
+
+- **Import pre-downloaded models (`.gguf` & `.basalt`):** Click **Import Model...** in Overview to pick any local `.gguf` or `.basalt` file; LLM Deck reads the GGUF binary header (`general.name`, `general.architecture`, `context_length`, `expert_count`), sums split shards, and auto-generates a hardware-tuned preset in `custom-presets.json` without copying the file.
+- **Model manager:** Installed preset cards now show actual disk size, a **Delete** button (with confirmation, blocked while running), one-click **Install** when the model is present but its backend isn't, and an **Open Models Folder** shortcut.
+- **Port-in-use guard & inline crash diagnostics:** Checks if the target port is already occupied before launching, surfaces the last 3 log lines in the Overview error banner on startup failure, and adds a redacted **Copy Diagnostics** button.
+- **Basalt config selector in Settings:** Switch between `basalt_config.json`, `basalt_config.mxfp8.json`, and `basalt_config.ada.json` in the built-in JSON editor.
+- **On-demand Check for Updates:** Checks GitHub latest releases for `LLM Deck`, `Basalt`/`Basalt-Ada`, and `llama.cpp` from Settings.
+
 ## 0.5.2 - 2026-12-11
 
 - **Auto-stop on quit:** Exiting LLM Deck (closing the window when minimize-to-tray is off, or clicking Quit in tray/Settings) now cleanly stops running `basalt.exe` / `llama-server.exe` processes and frees VRAM.

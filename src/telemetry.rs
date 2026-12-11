@@ -1,7 +1,9 @@
+use crate::hardware::HardwareProfile;
 use crate::presets::{Engine, PRESETS, Preset, load_custom_presets};
+use crate::recommend::{BASALT_ADA_VERSION, BASALT_VERSION, LLAMA_BUILD};
 use serde::Serialize;
 use serde_json::Value;
-use std::net::UdpSocket;
+use std::net::{SocketAddr, TcpStream, UdpSocket};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
@@ -154,6 +156,92 @@ pub fn pick_folder_dialog(initial: &str) -> Option<String> {
     }
     let chosen = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if chosen.is_empty() { None } else { Some(chosen) }
+}
+
+pub fn pick_model_file_dialog(initial: &str) -> Option<String> {
+    let safe_init = initial.replace('\'', "''");
+    let script = format!(
+        "Add-Type -AssemblyName System.Windows.Forms; \
+         $d = New-Object System.Windows.Forms.OpenFileDialog; \
+         $d.Title = 'Select a pre-downloaded .gguf or .basalt model file'; \
+         $d.Filter = 'Local LLM Models (*.gguf;*.basalt)|*.gguf;*.basalt|All files (*.*)|*.*'; \
+         if (Test-Path '{safe_init}') {{ $d.InitialDirectory = '{safe_init}' }}; \
+         if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.FileName }}"
+    );
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-STA", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let chosen = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if chosen.is_empty() { None } else { Some(chosen) }
+}
+
+pub fn is_port_in_use(port: u16) -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateItem {
+    pub name: String,
+    pub current: String,
+    pub latest: Option<String>,
+    pub update_available: bool,
+    pub url: String,
+}
+
+fn fetch_github_latest_tag(repo: &str) -> Option<String> {
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let out = Command::new("curl.exe")
+        .args(["-sS", "-L", "--max-time", "8", "-H", "User-Agent: llm-deck", &url])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let v: Value = serde_json::from_slice(&out.stdout).ok()?;
+    v.get("tag_name").and_then(|t| t.as_str()).map(|s| s.to_string())
+}
+
+pub fn check_latest_updates(hw: &HardwareProfile) -> Vec<UpdateItem> {
+    let app_cur = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let app_latest = fetch_github_latest_tag("ilivinskyi/llm-deck");
+    let (basalt_name, basalt_repo, basalt_cur) = if hw.is_ada {
+        ("Basalt-Ada", "KurrynDev13/Basalt-Ada", BASALT_ADA_VERSION)
+    } else {
+        ("Basalt", "jesdga95/basalt", BASALT_VERSION)
+    };
+    let basalt_latest = fetch_github_latest_tag(basalt_repo);
+    let llama_latest = fetch_github_latest_tag("ggml-org/llama.cpp");
+
+    vec![
+        UpdateItem {
+            name: "LLM Deck".to_string(),
+            update_available: app_latest.as_deref().is_some_and(|l| l != app_cur),
+            current: app_cur,
+            latest: app_latest,
+            url: "https://github.com/ilivinskyi/llm-deck/releases".to_string(),
+        },
+        UpdateItem {
+            name: basalt_name.to_string(),
+            update_available: basalt_latest.as_deref().is_some_and(|l| l != basalt_cur),
+            current: basalt_cur.to_string(),
+            latest: basalt_latest,
+            url: format!("https://github.com/{basalt_repo}/releases"),
+        },
+        UpdateItem {
+            name: "llama.cpp".to_string(),
+            update_available: llama_latest.as_deref().is_some_and(|l| l != LLAMA_BUILD),
+            current: LLAMA_BUILD.to_string(),
+            latest: llama_latest,
+            url: "https://github.com/ggml-org/llama.cpp/releases".to_string(),
+        },
+    ]
 }
 
 pub fn query_memory() -> MemoryInfo {
@@ -316,7 +404,7 @@ pub fn detect_running_server(root: &Path) -> Option<RunningServer> {
             name: cp.name,
             engine: Engine::Llama,
             port: cp.port,
-            max_context: Some(cp.llama_tune.ctx as u64),
+            max_context: Some(cp.llama_tune.as_ref().map(|t| t.ctx as u64).unwrap_or(65_536)),
             lan,
             loaded: ok,
             loading,

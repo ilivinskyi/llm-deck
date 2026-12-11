@@ -318,6 +318,7 @@ fn run_download_hf_repo(
         name: resolved.display_name.clone(),
         ctx: ctx_label,
         port: 8090,
+        engine: crate::presets::Engine::Llama,
         opencode_model: format!("local-llm/{}", resolved.model_alias),
         note: format!(
             "Auto-tuned llama.cpp GGUF ({:.1} GB, {}) from {}",
@@ -328,8 +329,9 @@ fn run_download_hf_repo(
         repo_id: resolved.repo_id,
         dir_name: resolved.dir_name,
         entry_file: resolved.entry_file,
+        custom_path: None,
         model_alias: resolved.model_alias,
-        llama_tune: tune,
+        llama_tune: Some(tune),
     };
     tracker.set_stage("Saving auto-generated preset to custom-presets.json...");
     upsert_custom_preset(root, custom)?;

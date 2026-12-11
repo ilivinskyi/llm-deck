@@ -60,9 +60,9 @@ Before running long sessions, keep these practical checks in mind:
 
 Grab the latest build from [GitHub Releases](https://github.com/ilivinskyi/llm-deck/releases):
 
-- **`LLM-Deck-Setup-0.5.2.exe`** - standard per-user Windows installer (no admin required, adds Start Menu / Desktop shortcuts and optional autostart).
-- **`LLM-Deck-v0.5.2-portable.exe`** - standalone single-file portable executable (no external DLLs needed; copy anywhere and run).
-- **`LLM-Deck-v0.5.2-win64.zip`** - portable zip bundle with `install.ps1` / `uninstall.ps1`.
+- **`LLM-Deck-Setup-0.6.0.exe`** - standard per-user Windows installer (no admin required, adds Start Menu / Desktop shortcuts and optional autostart).
+- **`LLM-Deck-v0.6.0-portable.exe`** - standalone single-file portable executable (no external DLLs needed; copy anywhere and run).
+- **`LLM-Deck-v0.6.0-win64.zip`** - portable zip bundle with `install.ps1` / `uninstall.ps1`.
 
 ### Install from source or zip
 

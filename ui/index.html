@@ -1,0 +1,1643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LLM Deck</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --bg-elev: #161922;
+    --bg-card: #1b1f2b;
+    --bg-hover: #232838;
+    --border: #2a3042;
+    --text: #e6e9f2;
+    --muted: #8b93a7;
+    --accent: #6c8cff;
+    --accent-hover: #829dff;
+    --green: #38c976;
+    --amber: #f0b44c;
+    --red: #ef5f67;
+    --radius: 10px;
+    --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13.5px;
+    line-height: 1.45;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* Top Navigation Bar */
+  .topbar {
+    height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 600;
+    font-size: 14.5px;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .brand-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: background 0.2s, box-shadow 0.2s;
+  }
+  .brand-dot.running { background: var(--green); box-shadow: 0 0 10px rgba(56, 201, 118, 0.7); }
+  .brand-dot.starting { background: var(--amber); box-shadow: 0 0 10px rgba(240, 180, 76, 0.7); }
+
+  .tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--bg);
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .tab {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    padding: 5px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    transition: all 0.15s;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active {
+    background: var(--bg-card);
+    color: var(--text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .status-pill {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .status-pill.running { border-color: rgba(56, 201, 118, 0.4); color: var(--green); }
+  .status-pill.starting { border-color: rgba(240, 180, 76, 0.4); color: var(--amber); }
+
+  /* Buttons */
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: var(--bg-hover); border-color: #3a4259; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #0c0f17; font-weight: 600; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn-danger { background: rgba(239, 95, 103, 0.14); border-color: rgba(239, 95, 103, 0.4); color: var(--red); }
+  .btn-danger:hover:not(:disabled) { background: rgba(239, 95, 103, 0.24); }
+  .btn-sm { padding: 4px 9px; font-size: 12px; }
+
+  /* Main content */
+  .content {
+    height: calc(100vh - 52px);
+    overflow-y: auto;
+    padding: 18px 20px 24px;
+  }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .panel-flush { padding: 0; height: calc(100vh - 52px); }
+
+  /* Banner */
+  .banner {
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    margin-bottom: 14px;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .banner.error { background: rgba(239, 95, 103, 0.12); border: 1px solid rgba(239, 95, 103, 0.4); color: #ff9ba0; }
+  .banner.info { background: rgba(240, 180, 76, 0.12); border: 1px solid rgba(240, 180, 76, 0.4); color: var(--amber); }
+
+  /* Telemetry Strip */
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .card-label {
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .card-value {
+    font-size: 20px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 8px;
+  }
+  .card-sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 6px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .bar-track {
+    height: 7px;
+    background: var(--bg);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: width 0.35s ease;
+  }
+  .bar-fill.warn { background: var(--amber); }
+  .bar-fill.danger { background: var(--red); }
+  .bar-fill.ok { background: var(--green); }
+
+  /* Active Server Card */
+  .active-card {
+    margin-bottom: 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .active-meta { display: flex; flex-direction: column; gap: 4px; }
+  .active-title { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(108, 140, 255, 0.16);
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .badge.green { background: rgba(56, 201, 118, 0.16); color: var(--green); }
+  .badge.amber { background: rgba(240, 180, 76, 0.16); color: var(--amber); }
+  .mono-line {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    user-select: text;
+  }
+  .active-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  /* Presets section */
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .section-title { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .lan-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text);
+    cursor: pointer;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 7px;
+  }
+  .lan-toggle input { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; }
+
+  .presets-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 10px;
+  }
+  .preset-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 13px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    transition: border-color 0.15s;
+  }
+  .preset-card.is-running { border-color: rgba(56, 201, 118, 0.55); background: #192424; }
+  .preset-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .preset-id { font-family: var(--mono); font-weight: 600; font-size: 13.5px; }
+  .preset-name { font-size: 12.5px; color: var(--text); margin-top: 2px; }
+  .preset-note { font-size: 11.5px; color: var(--muted); }
+  .preset-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+  /* Basalt Tab */
+  .subbar {
+    height: 44px;
+    padding: 0 16px;
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .empty-state {
+    height: calc(100vh - 96px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--muted);
+    text-align: center;
+    padding: 24px;
+  }
+  .empty-state h3 { color: var(--text); font-size: 16px; font-weight: 600; }
+
+  /* Logs Tab */
+  .logs-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  select, input[type="text"] {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: 7px;
+    font-family: inherit;
+    font-size: 12.5px;
+    outline: none;
+  }
+  select:focus, input[type="text"]:focus { border-color: var(--accent); }
+  .log-box {
+    background: #0b0d12;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    height: calc(100vh - 150px);
+    overflow: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+    color: #c8d0e0;
+  }
+  .log-warn { color: var(--amber); }
+  .log-err { color: var(--red); }
+
+  /* Stats Tab */
+  .stats-cards {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .charts-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .settings-grid {
+    display: grid;
+    grid-template-columns: minmax(280px, 380px) 1fr;
+    gap: 14px;
+    align-items: start;
+  }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  .check-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+  }
+  .check-row:last-of-type { border-bottom: none; }
+  .check-row input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+  textarea.code-editor {
+    width: 100%;
+    min-height: 360px;
+    background: #0b0d12;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: #d4dcf0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 12px;
+    resize: vertical;
+    outline: none;
+    user-select: text;
+  }
+  textarea.code-editor:focus { border-color: var(--accent); }
+  .ping-chip {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(56, 201, 118, 0.14);
+    border: 1px solid rgba(56, 201, 118, 0.35);
+    color: var(--green);
+  }
+  .ping-chip.err {
+    background: rgba(239, 95, 103, 0.14);
+    border-color: rgba(239, 95, 103, 0.35);
+    color: var(--red);
+  }
+  .wiz-step {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    margin-bottom: 14px;
+  }
+  .wiz-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .wiz-title {
+    font-size: 14.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .step-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: rgba(108, 140, 255, 0.18);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .hw-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .hw-cell {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .hw-cell .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .hw-cell .v { font-size: 14px; font-weight: 600; margin-top: 2px; }
+  .hw-cell .s { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .backend-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .backend-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 13px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .backend-card.rec { border-color: rgba(56, 201, 118, 0.5); }
+  .backend-card.unsup { opacity: 0.68; }
+  .cmd-box {
+    background: #0b0d12;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: #c8d0e0;
+    user-select: text;
+    word-break: break-all;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .job-panel {
+    background: #141c2c;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+  .job-log {
+    margin-top: 8px;
+    max-height: 110px;
+    overflow-y: auto;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--muted);
+    background: #0b0d12;
+    border-radius: 6px;
+    padding: 8px 10px;
+    user-select: text;
+  }
+  .badge.muted { background: rgba(139, 147, 167, 0.16); color: var(--muted); }
+  .chart-svg { width: 100%; height: 110px; display: block; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    font-variant-numeric: tabular-nums;
+  }
+  th { color: var(--muted); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    right: 20px;
+    background: #232a3d;
+    border: 1px solid var(--accent);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+    z-index: 999;
+  }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 900px) {
+    .metrics-grid, .stats-cards, .charts-grid, .settings-grid, .hw-grid, .backend-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" id="brandDot"></span>
+      <span>LLM Deck</span>
+    </div>
+    <nav class="tabs">
+      <button class="tab active" data-tab="overview">Overview</button>
+      <button class="tab" data-tab="wizard" id="wizardTabBtn">Setup Wizard</button>
+      <button class="tab" data-tab="basalt">Basalt UI</button>
+      <button class="tab" data-tab="logs">Logs</button>
+      <button class="tab" data-tab="stats">Stats</button>
+      <button class="tab" data-tab="settings">Settings</button>
+    </nav>
+    <div class="top-actions">
+      <span class="status-pill" id="statusPill">Checking...</span>
+      <button class="btn btn-danger btn-sm" id="topStopBtn" disabled>Stop</button>
+    </div>
+  </header>
+
+  <main class="content" id="mainContent">
+    <!-- OVERVIEW TAB -->
+    <section class="panel active" id="tab-overview">
+      <div id="bannerSlot"></div>
+
+      <div class="metrics-grid">
+        <div class="card">
+          <div class="card-label"><span>GPU VRAM</span><span id="gpuName">-</span></div>
+          <div class="card-value" id="vramVal">-</div>
+          <div class="bar-track"><div class="bar-fill" id="vramBar" style="width:0%"></div></div>
+          <div class="card-sub"><span id="gpuUtil">Util -%</span><span id="gpuTemp">- C / - W</span></div>
+        </div>
+        <div class="card">
+          <div class="card-label"><span>System RAM</span><span id="ramFreeLabel">- free</span></div>
+          <div class="card-value" id="ramVal">-</div>
+          <div class="bar-track"><div class="bar-fill" id="ramBar" style="width:0%"></div></div>
+          <div class="card-sub"><span id="ramTotalLabel">Host RAM</span><span id="ramHint">Keep headroom free for models</span></div>
+        </div>
+        <div class="card">
+          <div class="card-label"><span>Commit Limit (RAM + Pagefile)</span><span id="commitBadge">-</span></div>
+          <div class="card-value" id="commitVal">-</div>
+          <div class="bar-track"><div class="bar-fill" id="commitBar" style="width:0%"></div></div>
+          <div class="card-sub"><span id="commitFree">- free</span><span>Needs fixed 32 GB pagefile</span></div>
+        </div>
+      </div>
+
+      <div class="card active-card" id="activeCard">
+        <div class="active-meta">
+          <div class="active-title" id="activeTitle">No server running</div>
+          <div class="mono-line" id="activeUrls">Pick a preset below to start Basalt or llama.cpp.</div>
+        </div>
+        <div class="active-btns" id="activeBtns"></div>
+      </div>
+
+      <div class="section-head">
+        <span class="section-title">Presets</span>
+        <div style="display:flex;align-items:center;gap:14px">
+          <label class="lan-toggle" title="Show presets whose model files are not downloaded yet">
+            <input type="checkbox" id="showAllPresetsToggle" />
+            <span id="showAllPresetsLabel">Show all presets</span>
+          </label>
+          <label class="lan-toggle" title="Listen on 0.0.0.0 with API key auth so other devices on your network can connect">
+            <input type="checkbox" id="lanToggle" checked />
+            <span>Start in LAN mode (<code>-Lan</code>)</span>
+          </label>
+        </div>
+      </div>
+      <div class="presets-grid" id="presetsGrid"></div>
+    </section>
+
+    <!-- SETUP WIZARD TAB -->
+    <section class="panel" id="tab-wizard">
+      <div id="wizJobSlot"></div>
+
+      <div class="wiz-step">
+        <div class="wiz-head">
+          <div class="wiz-title"><span class="step-num">1</span> Hardware Scan &amp; System Readiness (GeForce)</div>
+          <button class="btn btn-sm" id="wizRescanBtn">Rescan Hardware</button>
+        </div>
+        <div class="hw-grid" id="wizHwGrid"></div>
+        <div class="mono-line" id="wizTierSummary" style="margin-bottom:8px;">Scanning hardware...</div>
+        <div id="wizWarnings"></div>
+      </div>
+
+      <div class="wiz-step">
+        <div class="wiz-head">
+          <div class="wiz-title"><span class="step-num">2</span> Choose &amp; Install Backend</div>
+          <span class="mono-line" id="wizRootLabel">Root: -</span>
+        </div>
+        <div class="backend-grid" id="wizBackends"></div>
+      </div>
+
+      <div class="wiz-step">
+        <div class="wiz-head">
+          <div class="wiz-title"><span class="step-num">3</span> Recommended Models for Your GPU</div>
+          <span class="preset-note">Curated top HF/LM-Studio GGUFs with resumable downloads &amp; auto-tuned flags</span>
+        </div>
+        <div class="presets-grid" id="wizModels"></div>
+
+        <div class="wiz-head" style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+          <div class="wiz-title" style="font-size:13.5px;">Live Popular GGUF Models on Hugging Face</div>
+          <div class="active-btns">
+            <select id="hfSourceSelect">
+              <option value="unsloth">unsloth (HF top GGUFs)</option>
+              <option value="lmstudio-community">lmstudio-community</option>
+            </select>
+            <button class="btn btn-sm" id="hfRefreshBtn">Fetch Live</button>
+          </div>
+        </div>
+        <div id="hfPopularSlot" class="preset-note">Click "Fetch Live" to query the most downloaded GGUF repos on Hugging Face and check how they fit your VRAM/RAM.</div>
+      </div>
+
+      <div class="wiz-step">
+        <div class="wiz-head">
+          <div class="wiz-title"><span class="step-num">4</span> Connect Popular AI Harnesses &amp; Clients</div>
+          <div class="active-btns">
+            <button class="btn btn-primary btn-sm" id="wizCopyPromptBtn">Copy Universal Prompt</button>
+            <button class="btn btn-sm" id="wizCopyLanCmdBtn">Copy LAN Firewall Cmd</button>
+          </div>
+        </div>
+        <div class="preset-note" style="margin-bottom:10px;">
+          Pick a coding harness below for ready-to-paste setup commands, or copy the universal prompt into any AI agent to configure it automatically.
+        </div>
+        <div class="active-btns" id="harnessTabs" style="margin-bottom:8px;">
+          <button class="btn btn-sm btn-primary" data-harness="opencode">OpenCode</button>
+          <button class="btn btn-sm" data-harness="claude">Claude Code</button>
+          <button class="btn btn-sm" data-harness="cline">Cline / Roo / Kilo</button>
+          <button class="btn btn-sm" data-harness="aider">Aider / Continue / OpenAI</button>
+          <button class="btn btn-sm" id="wizCopyHarnessSnippetBtn" style="margin-left:auto;">Copy Snippet</button>
+        </div>
+        <pre class="log-box" id="wizHarnessSnippet" style="height:175px; margin-bottom:12px;">Loading...</pre>
+        <details>
+          <summary class="preset-note" style="cursor:pointer; margin-bottom:6px;">Universal Auto-Setup Prompt (for any agent/harness)</summary>
+          <pre class="log-box" id="wizHarnessPrompt" style="height:190px;">Loading...</pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- BASALT WEBVIEW TAB -->
+    <section class="panel" id="tab-basalt">
+      <div class="subbar" id="basaltSubbar">
+        <div class="mono-line" id="basaltUrlLabel">http://127.0.0.1:8085/</div>
+        <div class="active-btns">
+          <button class="btn btn-sm" id="basaltCopyKeyBtn">Copy API Key</button>
+          <button class="btn btn-sm" id="basaltReloadBtn">Reload</button>
+          <button class="btn btn-sm" id="basaltExternalBtn">Open in Browser</button>
+        </div>
+      </div>
+      <div class="empty-state" id="basaltEmpty">
+        <h3>Basalt is not running</h3>
+        <p>Start <code>basalt</code> or <code>basalt-512k</code> to view the live Basalt dashboard here.</p>
+        <div class="active-btns">
+          <button class="btn btn-primary" id="basaltQuickStart">Start Basalt (256k)</button>
+          <button class="btn" id="basaltQuickStartLan">Start Basalt (LAN)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- LOGS TAB -->
+    <section class="panel" id="tab-logs">
+      <div class="logs-toolbar">
+        <select id="logFileSelect"></select>
+        <input type="text" id="logFilter" placeholder="Filter lines (e.g. warning, error, done)..." style="flex:1; min-width:180px;" />
+        <label class="lan-toggle"><input type="checkbox" id="logAutoScroll" checked /> Auto-scroll</label>
+        <button class="btn btn-sm" id="logRefreshBtn">Refresh</button>
+      </div>
+      <div class="log-box" id="logBox">Loading logs...</div>
+    </section>
+
+    <!-- STATS TAB -->
+    <section class="panel" id="tab-stats">
+      <div class="stats-cards">
+        <div class="card">
+          <div class="card-label"><span>Sessions Logged</span></div>
+          <div class="card-value" id="stSessions">0</div>
+        </div>
+        <div class="card">
+          <div class="card-label"><span>Total Runtime</span></div>
+          <div class="card-value" id="stRuntime">0m</div>
+        </div>
+        <div class="card">
+          <div class="card-label"><span>Tokens Generated</span></div>
+          <div class="card-value" id="stTokens">0</div>
+        </div>
+        <div class="card">
+          <div class="card-label"><span>Peak VRAM</span></div>
+          <div class="card-value" id="stPeakVram">-</div>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="card">
+          <div class="card-label"><span>Live VRAM Usage (GB, 3m)</span><span id="chVramNow">-</span></div>
+          <svg class="chart-svg" id="chartVram" viewBox="0 0 400 110" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="card">
+          <div class="card-label"><span>Live Free RAM (GB, 3m)</span><span id="chRamNow">-</span></div>
+          <svg class="chart-svg" id="chartRam" viewBox="0 0 400 110" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="card">
+          <div class="card-label"><span>Decode Speed (t/s, 3m)</span><span id="chTpsNow">-</span></div>
+          <svg class="chart-svg" id="chartTps" viewBox="0 0 400 110" preserveAspectRatio="none"></svg>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom: 14px;">
+        <div class="card-label"><span>Per-Model Totals</span></div>
+        <table>
+          <thead><tr><th>Preset</th><th>Sessions</th><th>Runtime</th><th>Peak VRAM</th><th>Tokens</th></tr></thead>
+          <tbody id="totalsBody"><tr><td colspan="5" style="color:var(--muted)">No completed sessions yet.</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="card-label"><span>Recent Sessions</span></div>
+        <table>
+          <thead><tr><th>Started (UTC)</th><th>Preset</th><th>Mode</th><th>Duration</th><th>Peak VRAM</th><th>Tokens</th></tr></thead>
+          <tbody id="historyBody"><tr><td colspan="6" style="color:var(--muted)">No completed sessions yet.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SETTINGS TAB -->
+    <section class="panel" id="tab-settings">
+      <div class="settings-grid">
+        <div class="card">
+          <div class="card-label"><span>App Preferences</span><span>Ctrl+1..5 switches tabs</span></div>
+          <div class="field">
+            <label for="cfgRoot">LLM Install Root (contains scripts\, basalt\, logs\)</label>
+            <input type="text" id="cfgRoot" placeholder="%LOCALAPPDATA%\LLMDeck\runtime" />
+          </div>
+          <div class="check-row">
+            <div>
+              <div>Default to LAN mode (<code>-Lan</code>)</div>
+              <div class="preset-note">Pre-check LAN toggle on launch</div>
+            </div>
+            <input type="checkbox" id="cfgDefaultLan" />
+          </div>
+          <div class="check-row">
+            <div>
+              <div>Close window to system tray</div>
+              <div class="preset-note">Keep LLM Deck running in tray when clicking X</div>
+            </div>
+            <input type="checkbox" id="cfgCloseToTray" />
+          </div>
+          <div class="check-row">
+            <div>
+              <div>Launch at Windows startup</div>
+              <div class="preset-note">Adds HKCU Run entry for llm-deck.exe</div>
+            </div>
+            <input type="checkbox" id="cfgAutoStart" />
+          </div>
+          <div class="active-btns" style="margin-top:14px;">
+            <button class="btn btn-primary" id="saveSettingsBtn">Save Preferences</button>
+            <button class="btn btn-danger" id="resetStatsBtn">Reset Stats</button>
+            <button class="btn" id="quitAppBtn">Quit App</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-label"><span>Basalt Config</span><span class="mono-line" id="basaltCfgPath">-</span></div>
+          <textarea class="code-editor" id="basaltCfgEditor" spellcheck="false" placeholder="Loading basalt_config.json..."></textarea>
+          <div class="active-btns" style="margin-top:10px; justify-content: space-between;">
+            <span class="preset-note">Auto-creates a timestamped backup before saving. Restart Basalt to apply.</span>
+            <div class="active-btns">
+              <button class="btn btn-sm" id="reloadBasaltCfgBtn">Reload</button>
+              <button class="btn btn-primary btn-sm" id="saveBasaltCfgBtn">Validate &amp; Save</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+  let activeTab = 'overview';
+  let lastState = null;
+  let lastWizard = null;
+  let selectedLogFile = '';
+  let basaltViewActive = false;
+  let settingsInitialized = false;
+  let wizardAutoOpened = false;
+  let wasJobActive = false;
+  let lastPing = null;
+  let pingBusy = false;
+
+  const $ = id => document.getElementById(id);
+
+  function showToast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  async function api(path, opts) {
+    const res = await fetch(path, opts);
+    return res.json();
+  }
+
+  async function syncBasaltWebView(forceReload = false) {
+    const basaltRunning = lastState && lastState.running && lastState.running.engine === 'basalt' && lastState.running.loaded;
+    const shouldShow = activeTab === 'basalt' && !!basaltRunning;
+    $('basaltEmpty').style.display = shouldShow ? 'none' : 'flex';
+    const port = basaltRunning ? lastState.running.port : 8085;
+    const url = `http://127.0.0.1:${port}/`;
+    $('basaltUrlLabel').textContent = basaltRunning
+      ? `${url}${lastState.running.lan ? '  (LAN enabled - paste API key if prompted)' : ''}`
+      : `${url}  (offline)`;
+
+    if (shouldShow || basaltViewActive || forceReload) {
+      basaltViewActive = shouldShow;
+      await api('/api/basalt-view', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          visible: shouldShow,
+          url: shouldShow ? url : null,
+          reload: forceReload,
+          top_px: 96
+        })
+      });
+    }
+  }
+
+  function switchTab(name) {
+    activeTab = name;
+    document.querySelectorAll('.tab').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === name));
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+    $('mainContent').classList.toggle('panel-flush', name === 'basalt');
+    syncBasaltWebView(false);
+    if (name === 'wizard') refreshWizard(false);
+    if (name === 'logs') refreshLogs();
+    if (name === 'stats') refreshStats();
+    if (name === 'settings') loadSettingsTab();
+  }
+
+  document.querySelectorAll('.tab').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  async function startPreset(preset, lan) {
+    showToast(`Starting ${preset}${lan ? ' (LAN)' : ''}...`);
+    const res = await api('/api/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset, lan })
+    });
+    if (!res.ok) showToast(res.error || 'Failed to start');
+    await refreshState();
+  }
+
+  async function stopServer() {
+    showToast('Stopping server...');
+    await api('/api/stop', { method: 'POST' });
+    await refreshState();
+  }
+
+  async function copyApiKey() {
+    const res = await api('/api/key');
+    if (res.key) {
+      await navigator.clipboard.writeText(res.key);
+      showToast('API key copied to clipboard');
+    } else {
+      showToast('No api-keys.txt found');
+    }
+  }
+
+  async function copyText(text, label) {
+    await navigator.clipboard.writeText(text);
+    showToast(`${label} copied`);
+  }
+
+  async function openOpenCode(preset) {
+    const res = await api('/api/open-opencode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset })
+    });
+    if (res.ok) showToast(`Launched opencode (${preset})`);
+    else showToast(res.error || 'Could not launch opencode');
+  }
+
+  async function pingServer() {
+    if (pingBusy) return;
+    pingBusy = true;
+    lastPing = { pending: true };
+    if (lastState) renderState(lastState);
+    try {
+      const res = await api('/api/ping', { method: 'POST' });
+      if (res.ok) {
+        lastPing = { ok: true, ...res.result };
+        showToast(`Inference OK in ${res.result.latency_ms} ms`);
+      } else {
+        lastPing = { ok: false, error: res.error || 'Ping failed' };
+        showToast(lastPing.error);
+      }
+    } catch (e) {
+      lastPing = { ok: false, error: String(e) };
+    } finally {
+      pingBusy = false;
+      if (lastState) renderState(lastState);
+    }
+  }
+
+  async function loadSettingsTab() {
+    try {
+      const cfg = await api('/api/settings');
+      $('cfgRoot').value = cfg.llm_root || '';
+      $('cfgDefaultLan').checked = !!cfg.default_lan;
+      $('cfgCloseToTray').checked = !!cfg.close_to_tray;
+      $('cfgAutoStart').checked = !!cfg.auto_start;
+    } catch {}
+    await loadBasaltConfig();
+  }
+
+  async function loadBasaltConfig() {
+    try {
+      const res = await api('/api/basalt-config');
+      if (res.ok) {
+        $('basaltCfgPath').textContent = res.path;
+        $('basaltCfgEditor').value = res.content;
+      } else {
+        $('basaltCfgPath').textContent = res.error || 'Not found';
+        $('basaltCfgEditor').value = '';
+      }
+    } catch {}
+  }
+
+  async function savePreferences() {
+    const payload = {
+      llm_root: $('cfgRoot').value.trim(),
+      default_lan: $('cfgDefaultLan').checked,
+      close_to_tray: $('cfgCloseToTray').checked,
+      auto_start: $('cfgAutoStart').checked
+    };
+    const res = await api('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      $('lanToggle').checked = !!payload.default_lan;
+      showToast('Preferences saved');
+      await refreshState();
+    } else {
+      showToast(res.error || 'Failed to save preferences');
+    }
+  }
+
+  async function saveBasaltConfig() {
+    const content = $('basaltCfgEditor').value;
+    const res = await api('/api/basalt-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content })
+    });
+    if (res.ok) {
+      showToast('Saved basalt_config.json (backup created)');
+      await loadBasaltConfig();
+    } else {
+      showToast(res.error || 'Invalid JSON');
+    }
+  }
+
+  function renderState(s) {
+    lastState = s;
+    if (!settingsInitialized && s.settings) {
+      settingsInitialized = true;
+      $('lanToggle').checked = !!s.settings.default_lan;
+    }
+    if (!wizardAutoOpened && s.needs_setup) {
+      wizardAutoOpened = true;
+      switchTab('wizard');
+    }
+    $('wizardTabBtn').textContent = s.needs_setup ? 'Setup Wizard *' : 'Setup Wizard';
+    const running = s.running;
+    const dot = $('brandDot');
+    const pill = $('statusPill');
+    dot.className = 'brand-dot';
+    pill.className = 'status-pill';
+
+    if (s.starting_preset) {
+      dot.classList.add('starting');
+      pill.classList.add('starting');
+      pill.textContent = `Starting ${s.starting_preset}...`;
+    } else if (running && running.loaded) {
+      dot.classList.add('running');
+      pill.classList.add('running');
+      pill.textContent = `${running.preset_id} :${running.port}${running.lan ? ' (LAN)' : ''}`;
+    } else if (s.process_alive) {
+      dot.classList.add('starting');
+      pill.classList.add('starting');
+      pill.textContent = 'Loading model...';
+    } else {
+      pill.textContent = 'Stopped';
+    }
+
+    $('topStopBtn').disabled = !(running || s.process_alive || s.starting_preset);
+
+    // Banner
+    const banner = $('bannerSlot');
+    if (s.last_error) {
+      banner.innerHTML = `<div class="banner error"><span>${escapeHtml(s.last_error)}</span><button class="btn btn-sm" onclick="switchTab('logs')">View Logs</button></div>`;
+    } else if (s.starting_preset) {
+      banner.innerHTML = `<div class="banner info"><span>Starting <strong>${escapeHtml(s.starting_preset)}</strong>${s.starting_lan ? ' in LAN mode' : ''}... waiting for /health</span></div>`;
+    } else {
+      banner.innerHTML = '';
+    }
+
+    // GPU
+    if (s.gpu) {
+      const usedGb = (s.gpu.vram_used_mib / 1024).toFixed(2);
+      const totGb = (s.gpu.vram_total_mib / 1024).toFixed(1);
+      const pct = s.gpu.vram_total_mib ? Math.min(100, (s.gpu.vram_used_mib / s.gpu.vram_total_mib) * 100) : 0;
+      $('gpuName').textContent = s.gpu.name.replace('NVIDIA GeForce ', '');
+      $('vramVal').textContent = `${usedGb} / ${totGb} GB`;
+      const vb = $('vramBar');
+      vb.style.width = `${pct.toFixed(1)}%`;
+      vb.className = 'bar-fill ' + (pct > 93 ? 'danger' : pct > 82 ? 'warn' : 'ok');
+      $('gpuUtil').textContent = `GPU ${s.gpu.util_pct}%`;
+      $('gpuTemp').textContent = `${s.gpu.temp_c} C / ${s.gpu.power_w.toFixed(0)} W`;
+    }
+
+    // RAM
+    const m = s.memory;
+    const ramPct = m.ram_total_gb ? Math.min(100, (m.ram_used_gb / m.ram_total_gb) * 100) : 0;
+    $('ramVal').textContent = `${m.ram_used_gb.toFixed(1)} / ${m.ram_total_gb.toFixed(1)} GB`;
+    $('ramFreeLabel').textContent = `${m.ram_free_gb.toFixed(1)} GB free`;
+    const rb = $('ramBar');
+    rb.style.width = `${ramPct.toFixed(1)}%`;
+    rb.className = 'bar-fill ' + (m.ram_free_gb < 3 ? 'danger' : m.ram_free_gb < 8 ? 'warn' : 'ok');
+
+    // Commit
+    const cPct = m.commit_limit_gb ? Math.min(100, (m.commit_used_gb / m.commit_limit_gb) * 100) : 0;
+    $('commitVal').textContent = `${m.commit_used_gb.toFixed(1)} / ${m.commit_limit_gb.toFixed(1)} GB`;
+    $('commitFree').textContent = `${m.commit_free_gb.toFixed(1)} GB free`;
+    $('commitBadge').textContent = m.commit_limit_gb >= 55 ? 'Pagefile OK' : 'Low Commit!';
+    const cb = $('commitBar');
+    cb.style.width = `${cPct.toFixed(1)}%`;
+    cb.className = 'bar-fill ' + (m.commit_limit_gb < 50 ? 'danger' : cPct > 85 ? 'warn' : 'ok');
+
+    // Active card
+    if (running && running.loaded) {
+      const localUrl = `http://127.0.0.1:${running.port}/v1`;
+      const lanUrl = s.lan_ip ? `http://${s.lan_ip}:${running.port}/v1` : null;
+      const tps = s.metrics && s.metrics.decode_tps ? ` | ${s.metrics.decode_tps.toFixed(1)} t/s` : '';
+      $('activeTitle').innerHTML = `${escapeHtml(running.name)} <span class="badge green">${escapeHtml(running.preset_id)}</span> ${running.lan ? '<span class="badge amber">LAN</span>' : '<span class="badge">Local</span>'}`;
+      $('activeUrls').textContent = `${localUrl}${running.lan && lanUrl ? '   |   LAN: ' + lanUrl : ''}${tps}`;
+      const btns = [];
+      if (running.engine === 'basalt') {
+        btns.push(`<button class="btn btn-primary btn-sm" onclick="switchTab('basalt')">Open Basalt UI</button>`);
+      }
+      btns.push(`<button class="btn btn-sm" onclick="pingServer()" ${pingBusy ? 'disabled' : ''}>${pingBusy ? 'Testing...' : 'Test Inference'}</button>`);
+      btns.push(`<button class="btn btn-sm" onclick="openOpenCode('${running.preset_id}')">Open in opencode</button>`);
+      if (running.lan && lanUrl) {
+        btns.push(`<button class="btn btn-sm" onclick="copyText('${lanUrl}','LAN URL')">Copy LAN URL</button>`);
+        btns.push(`<button class="btn btn-sm" onclick="copyApiKey()">Copy API Key</button>`);
+      }
+      btns.push(`<button class="btn btn-danger btn-sm" onclick="stopServer()">Stop</button>`);
+      if (lastPing && !lastPing.pending) {
+        if (lastPing.ok) {
+          const speed = lastPing.decode_tps ? ` / ${lastPing.decode_tps} t/s` : '';
+          btns.push(`<span class="ping-chip">${lastPing.latency_ms} ms${speed}: "${escapeHtml(lastPing.reply)}"</span>`);
+        } else {
+          btns.push(`<span class="ping-chip err">${escapeHtml(lastPing.error)}</span>`);
+        }
+      }
+      $('activeBtns').innerHTML = btns.join('');
+    } else {
+      $('activeTitle').textContent = s.starting_preset ? `Starting ${s.starting_preset}...` : 'No server running';
+      $('activeUrls').textContent = `Root: ${s.root}${s.lan_ip ? '   |   LAN IP: ' + s.lan_ip : ''}`;
+      $('activeBtns').innerHTML = s.has_api_key
+        ? `<button class="btn btn-sm" onclick="copyApiKey()">Copy API Key</button>`
+        : '';
+    }
+
+    // Presets grid
+    const wantLan = $('lanToggle').checked;
+    const showAll = $('showAllPresetsToggle').checked;
+    const hasInstalled = s.presets.some(p => p.installed);
+    const visiblePresets = (showAll || !hasInstalled)
+      ? s.presets
+      : s.presets.filter(p => p.installed || (running && running.preset_id === p.id));
+    const hiddenCount = s.presets.length - visiblePresets.length;
+    $('showAllPresetsLabel').textContent = hiddenCount > 0
+      ? `Show all (${hiddenCount} hidden)`
+      : 'Show all presets';
+    $('presetsGrid').innerHTML = visiblePresets.map(p => {
+      const isThis = running && running.loaded && running.preset_id === p.id;
+      const lanAllowed = p.supports_lan && wantLan;
+      const ready = p.installed && p.backend_installed;
+      const modeLabel = isThis
+        ? (running.lan ? 'Running (LAN)' : 'Running (Local)')
+        : (ready ? `:${p.port} / ${p.ctx}` : (!p.backend_installed ? 'Backend not installed' : 'Model not downloaded'));
+      const btnHtml = isThis
+        ? `<button class="btn btn-sm" onclick="startPreset('${p.id}', ${lanAllowed})">${p.supports_lan && running.lan !== wantLan ? (wantLan ? 'Switch to LAN' : 'Switch to Local') : 'Restart'}</button>`
+        : ready
+          ? `<button class="btn btn-sm btn-primary" onclick="startPreset('${p.id}', ${lanAllowed})">Start</button>`
+          : `<button class="btn btn-sm" onclick="switchTab('wizard')">Setup</button>`;
+      return `
+        <div class="preset-card ${isThis ? 'is-running' : ''}" style="${ready || isThis ? '' : 'opacity:0.74'}">
+          <div>
+            <div class="preset-top">
+              <div>
+                <div class="preset-id">${escapeHtml(p.id)}</div>
+                <div class="preset-name">${escapeHtml(p.name)}</div>
+              </div>
+              <span class="badge ${isThis ? 'green' : ready ? '' : 'muted'}">${escapeHtml(p.engine)}</span>
+            </div>
+            <div class="preset-note" style="margin-top:6px">${escapeHtml(p.note)}</div>
+          </div>
+          <div class="preset-foot">
+            <span class="mono-line">${escapeHtml(modeLabel)}</span>
+            ${btnHtml}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    syncBasaltWebView(false);
+  }
+
+  async function refreshState() {
+    try {
+      const s = await api('/api/state');
+      renderState(s);
+    } catch {}
+  }
+
+  async function refreshLogs() {
+    try {
+      const qs = selectedLogFile ? `?file=${encodeURIComponent(selectedLogFile)}&lines=400` : '?lines=400';
+      const data = await api('/api/logs' + qs);
+      const sel = $('logFileSelect');
+      const current = data.selected || '';
+      selectedLogFile = current;
+      sel.innerHTML = data.files.map(f =>
+        `<option value="${escapeHtml(f.name)}" ${f.name === current ? 'selected' : ''}>${escapeHtml(f.name)} (${(f.size_bytes/1024).toFixed(1)} KB)</option>`
+      ).join('');
+
+      const filter = $('logFilter').value.trim().toLowerCase();
+      const lines = (data.content || '').split('\n').filter(l => !filter || l.toLowerCase().includes(filter));
+      const box = $('logBox');
+      box.innerHTML = lines.map(l => {
+        const lower = l.toLowerCase();
+        const cls = (lower.includes('error') || lower.includes('failed') || lower.includes('crash'))
+          ? 'log-err'
+          : (lower.includes('warn') ? 'log-warn' : '');
+        return cls ? `<div class="${cls}">${escapeHtml(l)}</div>` : `<div>${escapeHtml(l)}</div>`;
+      }).join('') || '<span style="color:var(--muted)">(empty log)</span>';
+
+      if ($('logAutoScroll').checked) box.scrollTop = box.scrollHeight;
+    } catch {}
+  }
+
+  function renderSparkline(svgId, values, maxVal, color) {
+    const svg = $(svgId);
+    if (!values.length) { svg.innerHTML = ''; return; }
+    const w = 400, h = 110, pad = 8;
+    const hi = Math.max(maxVal, ...values, 1);
+    const pts = values.map((v, i) => {
+      const x = values.length === 1 ? w : (i / (values.length - 1)) * w;
+      const y = h - pad - (v / hi) * (h - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+    const area = `0,${h} ${pts} ${w},${h}`;
+    svg.innerHTML = `
+      <polygon points="${area}" fill="${color}" fill-opacity="0.14"></polygon>
+      <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"></polyline>
+    `;
+  }
+
+  function fmtDuration(sec) {
+    if (sec < 60) return `${sec}s`;
+    const m = Math.floor(sec / 60);
+    if (m < 60) return `${m}m ${sec % 60}s`;
+    return `${Math.floor(m / 60)}h ${m % 60}m`;
+  }
+
+  async function refreshStats() {
+    try {
+      const st = await api('/api/stats');
+      const vramSeries = st.series.map(p => p.vram_gb);
+      const ramSeries = st.series.map(p => p.ram_free_gb);
+      const tpsSeries = st.series.map(p => p.decode_tps || 0);
+      renderSparkline('chartVram', vramSeries, 16, '#6c8cff');
+      renderSparkline('chartRam', ramSeries, 32, '#38c976');
+      renderSparkline('chartTps', tpsSeries, 100, '#f0b44c');
+      $('chVramNow').textContent = vramSeries.length ? `${vramSeries[vramSeries.length - 1].toFixed(2)} GB` : '-';
+      $('chRamNow').textContent = ramSeries.length ? `${ramSeries[ramSeries.length - 1].toFixed(1)} GB` : '-';
+      $('chTpsNow').textContent = tpsSeries.length ? `${tpsSeries[tpsSeries.length - 1].toFixed(1)} t/s` : '-';
+
+      let totalSessions = 0, totalSec = 0, totalTokens = 0, peakVram = 0;
+      const rows = [];
+      for (const [id, t] of Object.entries(st.totals || {})) {
+        totalSessions += t.sessions;
+        totalSec += t.total_sec;
+        totalTokens += t.total_tokens;
+        peakVram = Math.max(peakVram, t.peak_vram_mib);
+        rows.push(`<tr><td><code>${escapeHtml(id)}</code></td><td>${t.sessions}</td><td>${fmtDuration(t.total_sec)}</td><td>${(t.peak_vram_mib/1024).toFixed(2)} GB</td><td>${t.total_tokens.toLocaleString()}</td></tr>`);
+      }
+      if (st.active_session) {
+        totalSec += st.active_session.duration_sec;
+        totalTokens += st.active_session.tokens_generated;
+        peakVram = Math.max(peakVram, st.active_session.peak_vram_mib);
+      }
+      $('stSessions').textContent = totalSessions + (st.active_session ? ' (+1 live)' : '');
+      $('stRuntime').textContent = fmtDuration(totalSec);
+      $('stTokens').textContent = totalTokens.toLocaleString();
+      $('stPeakVram').textContent = peakVram ? `${(peakVram / 1024).toFixed(2)} GB` : '-';
+
+      $('totalsBody').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="5" style="color:var(--muted)">No completed sessions yet.</td></tr>';
+
+      const allHist = st.active_session ? [st.active_session, ...(st.history || [])] : (st.history || []);
+      $('historyBody').innerHTML = allHist.length
+        ? allHist.slice(0, 25).map(h => `
+            <tr>
+              <td>${escapeHtml((h.started_at || '').replace('T', ' ').slice(0, 19))}${!h.ended_at ? ' <span class="badge green">LIVE</span>' : ''}</td>
+              <td><code>${escapeHtml(h.preset_id)}</code></td>
+              <td>${h.lan ? 'LAN' : 'Local'}</td>
+              <td>${fmtDuration(h.duration_sec)}</td>
+              <td>${(h.peak_vram_mib / 1024).toFixed(2)} GB</td>
+              <td>${(h.tokens_generated || 0).toLocaleString()}</td>
+            </tr>`).join('')
+        : '<tr><td colspan="6" style="color:var(--muted)">No sessions recorded yet.</td></tr>';
+    } catch {}
+  }
+
+  async function refreshWizard(rescan = false) {
+    try {
+      const data = await api(rescan ? '/api/wizard/rescan' : '/api/wizard', rescan ? { method: 'POST' } : undefined);
+      lastWizard = data;
+      renderWizard(data);
+    } catch {}
+  }
+
+  function renderJobPanel(job) {
+    const slot = $('wizJobSlot');
+    if (!job || (!job.active && !job.done && !job.error)) {
+      slot.innerHTML = '';
+      return;
+    }
+    const pct = job.progress_pct != null ? job.progress_pct : (job.done ? 100 : 15);
+    const sizeText = job.total_mb
+      ? `${job.downloaded_mb.toFixed(1)} / ${job.total_mb.toFixed(1)} MB (${pct.toFixed(1)}%)`
+      : (job.downloaded_mb > 0 ? `${job.downloaded_mb.toFixed(1)} MB` : '');
+    const barCls = job.error ? 'danger' : (job.done ? 'ok' : '');
+    slot.innerHTML = `
+      <div class="job-panel">
+        <div class="wiz-head" style="margin-bottom:8px;">
+          <div class="wiz-title">${escapeHtml(job.title)} <span class="badge ${job.error ? '' : job.done ? 'green' : 'amber'}">${job.active ? 'Running' : job.done ? 'Done' : 'Error'}</span></div>
+          <div class="active-btns">
+            <span class="mono-line">${escapeHtml(sizeText)}</span>
+            ${job.active ? '<button class="btn btn-danger btn-sm" onclick="cancelWizardJob()">Cancel</button>' : ''}
+          </div>
+        </div>
+        <div class="preset-note" style="margin-bottom:8px;">${escapeHtml(job.error || job.stage)}</div>
+        <div class="bar-track"><div class="bar-fill ${barCls}" style="width:${pct}%"></div></div>
+        <div class="job-log">${(job.log_lines || []).map(l => `<div>${escapeHtml(l)}</div>`).join('')}</div>
+      </div>
+    `;
+  }
+
+  function renderWizard(w) {
+    const hw = w.hardware;
+    const adv = w.advice;
+    renderJobPanel(w.job);
+    $('wizRootLabel').textContent = `Install Root: ${w.root} (change in Settings)`;
+    $('wizTierSummary').textContent = adv.tier_summary;
+
+    const ramMeta = `${hw.ram_type || 'RAM'}${hw.ram_speed_mts ? ' ' + hw.ram_speed_mts + ' MT/s' : ''} · Commit ${hw.commit_limit_gb.toFixed(1)} GB`;
+    $('wizHwGrid').innerHTML = `
+      <div class="hw-cell">
+        <div class="k">GeForce GPU ${hw.is_laptop ? '(Laptop)' : '(Desktop)'}</div>
+        <div class="v">${escapeHtml(hw.gpu_present ? hw.gpu_name.replace('NVIDIA GeForce ', '') : 'Not detected')}</div>
+        <div class="s">${hw.gpu_present ? `${hw.vram_gb} GB VRAM · sm_${hw.compute_cap} · CUDA ${hw.recommended_cuda}` : 'Install NVIDIA driver'}</div>
+      </div>
+      <div class="hw-cell">
+        <div class="k">CPU</div>
+        <div class="v">${hw.cpu_logical_cores} logical threads</div>
+        <div class="s">Tuned -t ${hw.cpu_recommended_threads} · AVX2: ${hw.has_avx2 ? 'Yes' : 'No'}</div>
+      </div>
+      <div class="hw-cell">
+        <div class="k">System RAM</div>
+        <div class="v">${hw.ram_total_gb.toFixed(1)} GB ${escapeHtml(hw.ram_type || '')}</div>
+        <div class="s">${escapeHtml(ramMeta)}</div>
+      </div>
+      <div class="hw-cell">
+        <div class="k">Windows Pagefile</div>
+        <div class="v" style="color:${hw.pagefile_ok ? 'var(--green)' : 'var(--red)'}">${hw.pagefile_ok ? 'Healthy' : 'Too Low / Off'}</div>
+        <div class="s">${hw.pagefile_ok ? 'CUDA commit headroom OK' : 'Set fixed 32 GB pagefile'}</div>
+      </div>
+    `;
+
+    $('wizWarnings').innerHTML = (adv.warnings || []).map(msg => `
+      <div class="banner ${msg.includes('commit limit') ? 'error' : 'info'}" style="margin-bottom:8px;">
+        <span>${escapeHtml(msg)}</span>
+        ${msg.includes('commit limit') ? `<button class="btn btn-sm" onclick="copyText(lastWizard.advice.pagefile_cmd, 'Admin Pagefile Cmd')">Copy Admin Cmd</button>` : ''}
+      </div>
+    `).join('');
+
+    const busy = w.job && w.job.active;
+    $('wizBackends').innerHTML = adv.backends.map(b => {
+      const badgeCls = b.status === 'recommended' ? 'green' : (b.status === 'unsupported' ? 'muted' : '');
+      const cardCls = b.status === 'recommended' ? 'rec' : (b.status === 'unsupported' ? 'unsup' : '');
+      const actionHtml = b.install_mode === 'builtin'
+        ? `<button class="btn btn-sm ${b.status === 'recommended' && !b.installed ? 'btn-primary' : ''}" onclick="installBackend('${b.id}')" ${busy || b.status === 'unsupported' ? 'disabled' : ''}>${b.installed ? 'Reinstall / Update' : 'Install ' + b.id}</button>`
+        : `<button class="btn btn-sm" onclick="copyText('${escapeJs(b.install_commands[0] || '')}', 'Install Command')">Copy winget Cmd</button>`;
+      return `
+        <div class="backend-card ${cardCls}">
+          <div>
+            <div class="preset-top">
+              <div class="preset-id">${escapeHtml(b.name)}</div>
+              <div style="display:flex; gap:5px;">
+                ${b.installed ? '<span class="badge green">Installed</span>' : ''}
+                <span class="badge ${badgeCls}">${escapeHtml(b.status)}</span>
+              </div>
+            </div>
+            <div class="preset-note" style="margin-top:6px;">${escapeHtml(b.reason)}</div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            ${b.install_mode === 'manual' ? b.install_commands.map(c => `<div class="cmd-box"><span>${escapeHtml(c)}</span></div>`).join('') : ''}
+            <div class="preset-foot">
+              <button class="btn btn-sm" onclick="openExternal('${b.docs_url}')">Docs</button>
+              ${actionHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    $('wizModels').innerHTML = adv.models.map(m => `
+      <div class="preset-card ${m.installed ? 'is-running' : ''}">
+        <div>
+          <div class="preset-top">
+            <div>
+              <div class="preset-id">${escapeHtml(m.name)}</div>
+              <div class="preset-note">${escapeHtml(m.expected_speed)} · ${m.size_gb.toFixed(1)} GB · ${escapeHtml(m.ctx_label)}</div>
+            </div>
+            <span class="badge ${m.installed ? 'green' : ''}">${escapeHtml(m.tier_badge)}</span>
+          </div>
+          <div class="preset-note" style="margin-top:6px;">${escapeHtml(m.why)}</div>
+          <div class="mono-line" style="margin-top:6px; font-size:11px;">${escapeHtml(m.tuned_summary)}</div>
+        </div>
+        <div class="preset-foot">
+          <span class="mono-line">${m.installed ? 'Downloaded' : m.backend + ' · :' + m.port}</span>
+          ${m.installed
+            ? `<button class="btn btn-primary btn-sm" onclick="startPreset('${m.id}', $('lanToggle').checked); switchTab('overview');">Start Now</button>`
+            : `<button class="btn btn-primary btn-sm" onclick="downloadModel('${m.id}')" ${busy ? 'disabled' : ''}>Download (${m.size_gb.toFixed(1)} GB)</button>`}
+        </div>
+      </div>
+    `).join('');
+
+    $('wizHarnessPrompt').textContent = w.harness_prompt || '';
+    renderHarnessSnippet(w);
+  }
+
+  let selectedHarness = 'opencode';
+  function renderHarnessSnippet(w) {
+    if (!w || !w.advice) return;
+    const primary = (w.advice.models && w.advice.models[0]) || { port: 8085, model_alias: 'qwen4-35b-a3b', backend: 'basalt', name: 'Local Model', ctx_label: '256k' };
+    const port = (lastState && lastState.running && lastState.running.port) || primary.port || 8085;
+    const modelId = primary.model_alias || 'qwen4-35b-a3b';
+    const isBasalt = primary.backend === 'basalt';
+    const baseV1 = `http://127.0.0.1:${port}/v1`;
+    const keyPath = (w.root || '%LOCALAPPDATA%\\LLMDeck\\runtime').replace(/\\/g, '/') + '/api-keys.txt';
+
+    const snippets = {
+      opencode: `# ~/.config/opencode/opencode.json
+{
+  "provider": {
+    "local-llm": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "LLM Deck (:${port})",
+      "options": { "baseURL": "${baseV1}", "apiKey": "{file:${keyPath}}" },
+      "models": {
+        "${modelId}": { "name": "${primary.name}", "tool_call": true, "reasoning": true }
+      }
+    }
+  },
+  "model": "local-llm/${modelId}"
+}`,
+      claude: isBasalt
+        ? `# PowerShell - Basalt speaks the native Anthropic API directly!
+$env:ANTHROPIC_BASE_URL = "http://127.0.0.1:${port}"
+$env:ANTHROPIC_AUTH_TOKEN = (Get-Content "${keyPath}" -Raw).Trim()
+claude --model ${modelId}
+
+# For LAN access from another PC, replace 127.0.0.1 with your LAN IP (shown on Overview).`
+        : `# Claude Code requires an Anthropic-compatible endpoint.
+# Basalt (RTX 40xx/50xx) speaks Anthropic API natively on :8085.
+# On llama.cpp (:${port}), use OpenCode, Cline, Roo Code, Kilo Code, or Aider via OpenAI API:
+#   Base URL: ${baseV1}
+#   Model:    ${modelId}`,
+      cline: `# Cline / Roo Code / Kilo Code (VS Code extension settings)
+1. API Provider:  OpenAI Compatible
+2. Base URL:      ${baseV1}
+3. API Key:       paste from "${keyPath}" (or click "Copy API Key" on Overview)
+4. Model ID:      ${modelId}
+5. Enable "Supports tool use / streaming" (and Reasoning if applicable).`,
+      aider: `# Aider (PowerShell)
+$env:OPENAI_API_BASE = "${baseV1}"
+$env:OPENAI_API_KEY = (Get-Content "${keyPath}" -Raw).Trim()
+aider --model openai/${modelId}
+
+# Continue.dev / Cursor / Any OpenAI-compatible client:
+#   Base URL: ${baseV1}
+#   Model:    ${modelId}
+#   API Key:  contents of ${keyPath}`
+    };
+
+    $('wizHarnessSnippet').textContent = snippets[selectedHarness] || snippets.opencode;
+    document.querySelectorAll('#harnessTabs button[data-harness]').forEach(btn => {
+      btn.classList.toggle('btn-primary', btn.dataset.harness === selectedHarness);
+    });
+  }
+
+  async function fetchHfPopular() {
+    const src = $('hfSourceSelect').value;
+    const slot = $('hfPopularSlot');
+    slot.innerHTML = `<span class="preset-note">Querying Hugging Face (${escapeHtml(src)})...</span>`;
+    try {
+      const res = await api('/api/wizard/hf-popular?source=' + encodeURIComponent(src));
+      if (!res.ok) {
+        slot.innerHTML = `<div class="banner error">${escapeHtml(res.error || 'Failed to fetch Hugging Face models')}</div>`;
+        return;
+      }
+      const busy = lastWizard && lastWizard.job && lastWizard.job.active;
+      const rows = (res.models || []).slice(0, 12).map(m => {
+        const badgeCls = m.fit === 'fits_vram' ? 'green' : (m.fit === 'fits_offload' ? 'amber' : 'muted');
+        const fitLabel = m.fit === 'fits_vram' ? 'Fits VRAM' : (m.fit === 'fits_offload' ? 'RAM Offload' : (m.fit === 'too_large' ? 'Too Large' : 'Check Size'));
+        const dl = m.downloads >= 1e6 ? (m.downloads / 1e6).toFixed(1) + 'M' : (m.downloads >= 1e3 ? (m.downloads / 1e3).toFixed(0) + 'k' : m.downloads);
+        const dlBtn = m.fit === 'too_large'
+          ? `<button class="btn btn-sm" disabled title="Too large for your GPU/RAM">Too Large</button>`
+          : `<button class="btn btn-primary btn-sm" onclick="downloadHfRepo('${escapeJs(m.repo_id)}')" ${busy ? 'disabled' : ''}>Download</button>`;
+        return `
+          <tr>
+            <td><code>${escapeHtml(m.repo_id)}</code></td>
+            <td>${dl}</td>
+            <td>${m.est_q4_gb ? '~' + m.est_q4_gb.toFixed(1) + ' GB' : '-'}</td>
+            <td><span class="badge ${badgeCls}">${fitLabel}</span></td>
+            <td style="color:var(--muted)">${escapeHtml(m.fit_note)}</td>
+            <td style="white-space:nowrap; display:flex; gap:6px; justify-content:flex-end;">
+              ${dlBtn}
+              <button class="btn btn-sm" onclick="openExternal('${m.url}')">HF</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+      slot.innerHTML = `
+        <table>
+          <thead><tr><th>Repo</th><th>Downloads</th><th>Est. Q4</th><th>Fit</th><th>Hardware Note</th><th></th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="6">No models returned.</td></tr>'}</tbody>
+        </table>
+      `;
+    } catch (e) {
+      slot.innerHTML = `<div class="banner error">${escapeHtml(String(e))}</div>`;
+    }
+  }
+
+  async function installBackend(backend) {
+    const res = await api('/api/wizard/install-backend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ backend })
+    });
+    if (!res.ok) showToast(res.error || 'Could not start install');
+    else showToast(`Installing ${backend}...`);
+    await pollWizardJob();
+  }
+
+  async function downloadModel(model_id) {
+    const res = await api('/api/wizard/download-model', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model_id })
+    });
+    if (!res.ok) showToast(res.error || 'Could not start download');
+    else showToast(`Downloading ${model_id}...`);
+    await pollWizardJob();
+  }
+
+  async function downloadHfRepo(repo_id) {
+    const res = await api('/api/wizard/download-hf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo_id })
+    });
+    if (!res.ok) showToast(res.error || 'Could not start HF download');
+    else showToast(`Resolving & downloading ${repo_id}...`);
+    $('tab-wizard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    await pollWizardJob();
+  }
+
+  async function cancelWizardJob() {
+    await api('/api/wizard/cancel-job', { method: 'POST' });
+    showToast('Cancelling...');
+  }
+
+  async function pollWizardJob() {
+    try {
+      const job = await api('/api/wizard/job');
+      if (activeTab === 'wizard') renderJobPanel(job);
+      if (wasJobActive && !job.active) {
+        wasJobActive = false;
+        await refreshWizard(true);
+        await refreshState();
+      } else if (job.active) {
+        wasJobActive = true;
+      }
+    } catch {}
+  }
+
+  function openExternal(url) {
+    api('/api/open-external', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url })
+    });
+  }
+
+  function escapeJs(str) {
+    return String(str ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+
+  // Wiring
+  $('topStopBtn').addEventListener('click', stopServer);
+  $('lanToggle').addEventListener('change', () => lastState && renderState(lastState));
+  $('showAllPresetsToggle').addEventListener('change', () => lastState && renderState(lastState));
+  $('basaltCopyKeyBtn').addEventListener('click', copyApiKey);
+  $('basaltReloadBtn').addEventListener('click', () => syncBasaltWebView(true));
+  $('basaltExternalBtn').addEventListener('click', () => api('/api/open-external', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: 'http://127.0.0.1:8085/' })
+  }));
+  $('basaltQuickStart').addEventListener('click', () => startPreset('basalt', false));
+  $('basaltQuickStartLan').addEventListener('click', () => startPreset('basalt', true));
+  $('logFileSelect').addEventListener('change', e => { selectedLogFile = e.target.value; refreshLogs(); });
+  $('logFilter').addEventListener('input', refreshLogs);
+  $('logRefreshBtn').addEventListener('click', refreshLogs);
+  $('saveSettingsBtn').addEventListener('click', savePreferences);
+  $('reloadBasaltCfgBtn').addEventListener('click', loadBasaltConfig);
+  $('saveBasaltCfgBtn').addEventListener('click', saveBasaltConfig);
+  $('resetStatsBtn').addEventListener('click', async () => {
+    await api('/api/stats/reset', { method: 'POST' });
+    showToast('Stats history cleared');
+    refreshStats();
+  });
+  $('quitAppBtn').addEventListener('click', () => api('/api/quit', { method: 'POST' }));
+  $('wizRescanBtn').addEventListener('click', () => refreshWizard(true));
+  $('hfRefreshBtn').addEventListener('click', fetchHfPopular);
+  $('hfSourceSelect').addEventListener('change', fetchHfPopular);
+  $('wizCopyPromptBtn').addEventListener('click', () => {
+    if (lastWizard && lastWizard.harness_prompt) copyText(lastWizard.harness_prompt, 'Universal Harness Prompt');
+  });
+  $('wizCopyLanCmdBtn').addEventListener('click', () => {
+    if (lastWizard && lastWizard.advice) copyText(lastWizard.advice.lan_firewall_cmd, 'LAN Firewall Cmd');
+  });
+  document.querySelectorAll('#harnessTabs button[data-harness]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedHarness = btn.dataset.harness;
+      if (lastWizard) renderHarnessSnippet(lastWizard);
+    });
+  });
+  $('wizCopyHarnessSnippetBtn').addEventListener('click', () => copyText($('wizHarnessSnippet').textContent, 'Harness Setup Snippet'));
+
+  // Keyboard shortcuts: Ctrl+1..6 switch tabs, Ctrl+R reloads Basalt UI
+  window.addEventListener('keydown', e => {
+    if (!e.ctrlKey || e.altKey || e.metaKey) return;
+    const map = { '1': 'overview', '2': 'wizard', '3': 'basalt', '4': 'logs', '5': 'stats', '6': 'settings' };
+    if (map[e.key]) {
+      e.preventDefault();
+      switchTab(map[e.key]);
+    } else if (e.key.toLowerCase() === 'r' && activeTab === 'basalt') {
+      e.preventDefault();
+      syncBasaltWebView(true);
+    }
+  });
+
+  // Initial load & polling
+  refreshState();
+  setInterval(refreshState, 2000);
+  setInterval(pollWizardJob, 650);
+  setInterval(() => {
+    if (activeTab === 'logs') refreshLogs();
+    if (activeTab === 'stats') refreshStats();
+  }, 2500);
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+[package]
+name = "llm-deck-portable"
+version = "0.5.0"
+edition = "2024"
+description = "Standalone single-file portable launcher for LLM Deck"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

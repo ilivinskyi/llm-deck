@@ -1,0 +1,8 @@
+/target
+/portable/target
+/portable/Cargo.lock
+/dist
+Cargo.lock
+*.log
+.DS_Store
+Thumbs.db
